@@ -1,5 +1,6 @@
 from database import Database
 from table import Table
+from errors import TableExistsError, TableNotFoundError
 
 
 def run_shell():
@@ -47,14 +48,51 @@ def run_shell():
             print(f"Table '{table_name}' created successfully!")
             
                 
+                 
+        elif input_command == "INSERT INTO":
+            while True:
+                try:
+                    table_name = input("Table name :").strip()
+                    table = db.get_table(table_name)
+                    break   
+                 
+                except TableNotFoundError:
+                    print(f"table no found in <{db.name}>")
             
+            print(f"tab/ {table_name} /")
+            cols = table.columns
+            while True:
+                try:
+                    n = int(input("enter numbre of rows you want to add: "))
+                    break
+                except ValueError:
+                    print("invalid.")
+            
+            for i in range(n):
+                row = []
+                print("----------row {i+1}-----------")
+                for col_name, col_type in cols:
+                    while True:
+                        try:
+                            val = col_type(input(f"enter {col_name}|{col_type}: "))
+                            row.append(val)
+                            break
+                        
+                        except ValueError as e:
+                            print("wrong data type.")
+                          
+                table.insert(row)
+                print(f"--> row {row} inserted")
                 
+            print(f"{n} rows inserted to <{table_name}>.")
+            
+            
+                    
+            
             
         
-            
-            
-        elif input_command == "INSERT INTO":
-            pass 
+                
+               
         elif input_command == "SELECT":
             pass
         elif input_command == "DELETE FROM":
