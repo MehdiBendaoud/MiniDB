@@ -33,6 +33,13 @@ class Table:
     
     
     
+    def delete(self, condition):
+        original_count = len(self.rows)
+        self.rows = [row for row in self.rows if not condition(row)]
+        deleted_count = original_count - len(self.rows)
+        return deleted_count
+    
+    
     def display(self):
         if self.rows:
             headers = [column[0] for column in self.columns]
