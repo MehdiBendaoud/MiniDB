@@ -1,11 +1,13 @@
 from errors import TableNotFoundError, TableExistsError, ColumnError, TypeMismatchError
 
+
 class Table:
     def __init__(self, name, columns):
         self.name = name
         self.columns = columns
         self.rows = []
 
+    
     def insert(self, row):
         if len(row) != len(self.columns):
             raise ColumnError("Row does not match table columns.")
@@ -13,6 +15,8 @@ class Table:
             if not isinstance(value, self.columns[i][1]):
                 raise TypeMismatchError(f"Expected type {self.columns[i][1].__name__} for column '{self.columns[i][0]}', got {type(value).__name__}.")
         self.rows.append(row)
+        
+        
 
     def select(self, *columns):
         if not columns:
@@ -26,9 +30,43 @@ class Table:
             else:
                 raise ColumnError(f"Column '{col}' does not exist.")
         return [[row[i] for i in selected_indices] for row in self.rows]
+    
+    
+    
+    def display(self):
+        if self.rows:
+            headers = [column[0] for column in self.columns]
+            headers = [str(c) for c in self.columns]
+            text_rows = [[str(v) for v in row] for row in self.rows]
+            
+            widths = [len(h) for h in headers]
+            for row in text_rows:
+                for i, cell in enumerate(row):
+                    widths[i] = max(widths[i], len(cell))
+                    
+            separator = "+" + "+".join("-" * (w + 2) for w in widths) + "+"
+            
+            def format_row(cells, originals=None):
+                padded = []
+                for i, (cell, w) in enumerate(zip(cells, widths)):
+                    is_number = (
+                        originals is not None
+                        and isinstance(originals[i], (int, float))
+                        and not isinstance(originals[i], bool)
+                    )
+                    padded.append(cell.rjust(w) if is_number else cell.ljust(w))
+                return "| " + " | ".join(padded) + " |"
 
-    def delete(self, condition):
-        original_count = len(self.rows)
-        self.rows = [row for row in self.rows if not condition(row)]
-        deleted_count = original_count - len(self.rows)
-        return deleted_count
+            
+            print(f"Table: {self.name}")
+            print(separator)
+            print(format_row(headers))
+            print(separator)
+            for text_row, original_row in zip(text_rows, self.rows):
+                print(format_row(text_row, original_row))
+            print(separator)
+            print(f"{len(self.rows)} row(s)")
+        
+        else:
+            print(f"Table '{self.name}' is empty. No rows found.")
+        
