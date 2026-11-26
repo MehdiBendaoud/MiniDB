@@ -1,5 +1,32 @@
 from errors import TypeMismatchError, TableExistsError, TableNotFoundError, ColumnError
+import operator
 
+
+OPERATORS = {
+    "=": operator.eq,
+    "!=": operator.ne,
+    ">": operator.gt,
+    "<": operator.lt,
+    ">=": operator.ge,
+    "<=": operator.le,
+}
+
+
+
+# condition building methode to convert shell input condition into real condition to use as a command.
+def build_condition(table, column, op, raw_value):
+    if op not in OPERATORS:
+        raise ValueError(f"Unknown operator '{op}'")
+    for i, (col_name, col_type) in enumerate(table.columns):
+        if col_name == column:
+            value = col_type(raw_value)
+            compare = OPERATORS[op]
+            return lambda row: compare(row[i], value)
+    raise ColumnError(f"Column '{column}' does not exist.")
+
+
+
+# row insert command methode to insert row into real row to insert into into table.
 def cmd_insert(db, args):
     if len(args) < 2:
         raise ValueError("Usage: INSERT <table> <value1> <value2> ...")
@@ -15,29 +42,37 @@ def cmd_insert(db, args):
         
 
 
+
+# table select command methode to convert row into real row to select table from database.
 def cmd_select(db, args):
     if len(args) != 1:
         raise ValueError("Usage: SELECT <table>")
     db.get_table(args[0]).display()
         
-    
-    
+
+
+
+# row delete command methode to convert (index/condition) input into real input to delete from table.
 def cmd_delete(db, args):
-    if len(args) != 3:
-        raise ValueError("Usage: DELETE <table> <column> <value>")
+    usage = "Usage: DELETE <table> ROW <n>  |  DELETE <table> WHERE <col> <op> <value>"
+    if len(args) < 2:
+        raise ValueError(usage)
+
     table = db.get_table(args[0])
-    column, raw_value = args[1], args[2]
+    mode = args[1].upper()
 
-    for i, (col_name, col_type) in enumerate(table.columns):
-        if col_name == column:
-            value = col_type(raw_value)
-            count = table.delete(lambda row: row[i] == value)
-            print(f"{count} row(s) deleted")
-            return
+    if mode == "ROW" and len(args) == 3:
+        removed = table.delete_row(int(args[2]) - 1)
+        print(f"--> row {removed} deleted")
+    elif mode == "WHERE" and len(args) == 5:
+        condition = build_condition(table, args[2], args[3], args[4])
+        count = table.delete(condition)
+        print(f"{count} row(s) deleted")
+    else:
+        raise ValueError(usage)
 
-    raise ColumnError(f"Column '{column}' does not exist.")
-
-
+    
+    
 COMMANDS = {
     "INSERT": cmd_insert,
     "SELECT": cmd_select,

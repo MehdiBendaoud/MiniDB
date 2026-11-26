@@ -76,4 +76,14 @@ class Table:
         
         else:
             print(f"Table '{self.name}' is empty. No rows found.")
+            
+            
+        
+        def to_dict(self):
+            return {self.name:
+                {
+                    "columns":self.columns,
+                    "rows": self.rows
+                }
+            }
         

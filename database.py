@@ -34,6 +34,11 @@ class Database:
     
     def list_table(self):
         return [table for table in self.tables]
+    
+    
+    def to_dict(self):
+        return {"name": self.name,
+                "tables" : self.tables}
             
         
     
