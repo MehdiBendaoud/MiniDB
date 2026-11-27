@@ -1,12 +1,16 @@
 from errors import TableNotFoundError, TableExistsError, ColumnError, TypeMismatchError
 
 
+
+TYPES = {"int": int, "str": str, "float": float, "bool": bool}
+TYPE_NAMES = {t: name for name, t in TYPES.items()}
+
 class Table:
     def __init__(self, name, columns):
         self.name = name
         self.columns = columns
         self.rows = []
-
+        
     
     def insert(self, row):
         if len(row) != len(self.columns):
@@ -33,17 +37,27 @@ class Table:
     
     
     
-    def delete(self, condition):
+    
+    def delete(self, condition=None, index=None):
+        if (condition is None) == (index is None):
+            raise ValueError("Provide either a condition or an index, not both")
+
+        if index is not None:
+            if not 1 <= index <= len(self.rows):
+                raise ValueError(f"Row {index} does not exist.")
+            del self.rows[index - 1]
+            return 1
+
         original_count = len(self.rows)
-        self.rows = [row for row in self.rows if not condition(row)]
-        deleted_count = original_count - len(self.rows)
-        return deleted_count
+        self.rows = [row for row in self.rows if not condition(self._as_dict(row))]
+        return original_count - len(self.rows)
     
     
+    
+   
     def display(self):
         if self.rows:
             headers = [column[0] for column in self.columns]
-            headers = [str(c) for c in self.columns]
             text_rows = [[str(v) for v in row] for row in self.rows]
             
             widths = [len(h) for h in headers]
@@ -78,12 +92,19 @@ class Table:
             print(f"Table '{self.name}' is empty. No rows found.")
             
             
+    def _as_dict(self, row):
+        return {name: value for (name, _), value in zip(self.columns, row)}
+    
+    def to_dict(self):
+        return {
+            "columns": [[name, TYPE_NAMES[col_type]] for name, col_type in self.columns],
+            "rows": [list(row) for row in self.rows],
+        }
         
-        def to_dict(self):
-            return {self.name:
-                {
-                    "columns":self.columns,
-                    "rows": self.rows
-                }
-            }
+    @classmethod
+    def from_dict(cls, name, data):
+        columns = [(col_name, TYPES[type_name]) for col_name, type_name in data["columns"]]
+        table = cls(name, columns)
+        table.rows = data["rows"]
+        return table
         

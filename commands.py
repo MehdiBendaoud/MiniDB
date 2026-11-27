@@ -17,11 +17,11 @@ OPERATORS = {
 def build_condition(table, column, op, raw_value):
     if op not in OPERATORS:
         raise ValueError(f"Unknown operator '{op}'")
-    for i, (col_name, col_type) in enumerate(table.columns):
+    for col_name, col_type in table.columns:
         if col_name == column:
             value = col_type(raw_value)
             compare = OPERATORS[op]
-            return lambda row: compare(row[i], value)
+            return lambda row: compare(row[column], value)
     raise ColumnError(f"Column '{column}' does not exist.")
 
 
@@ -62,7 +62,7 @@ def cmd_delete(db, args):
     mode = args[1].upper()
 
     if mode == "ROW" and len(args) == 3:
-        removed = table.delete_row(int(args[2]) - 1)
+        removed = table.delete(index = int(args[2]))
         print(f"--> row {removed} deleted")
     elif mode == "WHERE" and len(args) == 5:
         condition = build_condition(table, args[2], args[3], args[4])

@@ -1,6 +1,7 @@
 from errors import TableExistsError, TableNotFoundError
 from table import Table
 
+
 class Database:
     def __init__(self, name):
             self.name = name
@@ -37,8 +38,17 @@ class Database:
     
     
     def to_dict(self):
-        return {"name": self.name,
-                "tables" : self.tables}
+        return {
+            "name": self.name,
+            "tables": {name: table.to_dict() for name, table in self.tables.items()}
+        }
+        
+    @classmethod
+    def from_dict(cls, data):
+        db = cls(data["name"])
+        for name, table_data in data["tables"].items():
+            db.tables[name] = Table.from_dict(name, table_data)
+        return db
             
         
     

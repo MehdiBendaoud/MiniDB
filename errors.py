@@ -21,3 +21,7 @@ class TableExistsError(MiniDBError):
 class CommandSyntaxError(MiniDBError):
     """Raised when there is a syntax error in a command."""
     pass
+
+class StorageError(Exception):
+    """Raised when there is a storage error."""
+    pass
