@@ -11,12 +11,21 @@ OPERATORS = {
     "<=": operator.le,
 }
 
+TYPES = {
+    "int": int,
+    "float": float,
+    #"double": double,
+    "str": str,
+    "bool": bool
+}
+
 
 
 # condition building methode to convert shell input condition into real condition to use as a command.
 def build_condition(table, column, op, raw_value):
     if op not in OPERATORS:
         raise ValueError(f"Unknown operator '{op}'")
+    
     for col_name, col_type in table.columns:
         if col_name == column:
             value = col_type(raw_value)
@@ -25,7 +34,28 @@ def build_condition(table, column, op, raw_value):
     raise ColumnError(f"Column '{column}' does not exist.")
 
 
+def cmd_create(db, args):
+    usage = "Usage: CREATE <table> <column1:type1> <column2:type2> ..."
+    if len(args) < 2:
+        raise ValueError(usage)
 
+    columns = []
+    name = args[0]
+
+    for arg in args[1:]:
+        column = arg.split(":")
+        if len(column) != 2:
+            raise ValueError(f"Invalid column definition: {arg}")
+        data_name, type_name = column
+        if type_name not in TYPES:
+            raise ValueError(f"Unknown type: {type_name}")
+
+        columns.append((data_name, TYPES[type_name]))
+    db.create_table(name, columns)
+    print(f"--> table {name} created.")
+
+
+    
 # row insert command methode to insert row into real row to insert into into table.
 def cmd_insert(db, args):
     if len(args) < 2:
@@ -74,6 +104,7 @@ def cmd_delete(db, args):
     
     
 COMMANDS = {
+    "CREATE": cmd_create,
     "INSERT": cmd_insert,
     "SELECT": cmd_select,
     "DELETE": cmd_delete,
