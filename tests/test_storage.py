@@ -117,7 +117,31 @@ class TestSaveLoad(unittest.TestCase):
     def test_no_temp_file_left_behind(self):
         save_database(self.db, self.path)
         self.assertFalse(os.path.exists(self.path + ".tmp"))
-    
+        
+
+    def test_cmd_save_creates_loadable_file(self):
+        from commands import cmd_save
+        cmd_save(self.db, [self.path])
+        loaded = load_database(self.path)
+        self.assertEqual(loaded.tables["students"].rows,
+                        self.db.tables["students"].rows)
+        
+    def test_cmd_load_replaces_contents(self):
+        from unittest.mock import patch
+        from commands import cmd_save, cmd_load
+        cmd_save(self.db, [self.path])
+        self.db.tables["students"].delete(index=1)
+        with patch("builtins.input", return_value="y"):
+            cmd_load(self.db, [self.path])
+        self.assertEqual(len(self.db.tables["students"].rows), 2)
+
+    def test_cmd_load_missing_file_keeps_db(self):
+        from commands import cmd_load
+        missing = os.path.join(self.tmp.name, "nope.json")
+        with self.assertRaises(StorageError):
+            cmd_load(self.db, [missing])
+        self.assertEqual(len(self.db.tables["students"].rows), 2)
+        
     
 
 

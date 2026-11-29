@@ -1,5 +1,6 @@
 import json
 import os
+from config import _compact
 
 from database import Database
 from errors import StorageError
@@ -10,7 +11,8 @@ def save_database(db, path):
     temp_path = path + ".tmp"
     try:
         with open(temp_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+            text = json.dumps(data, indent=2, ensure_ascii=False)
+            f.write(_compact(text))
         os.replace(temp_path, path)
     except OSError as e:
         raise StorageError(f"Could not save to '{path}': {e}")

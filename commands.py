@@ -1,37 +1,8 @@
 from errors import TypeMismatchError, TableExistsError, TableNotFoundError, ColumnError
-import operator
+from config import TYPE_NAMES, TYPES, build_condition, HELP, DEFAULT_PATH
+from storage import save_database, load_database
 
 
-OPERATORS = {
-    "=": operator.eq,
-    "!=": operator.ne,
-    ">": operator.gt,
-    "<": operator.lt,
-    ">=": operator.ge,
-    "<=": operator.le,
-}
-
-TYPES = {
-    "int": int,
-    "float": float,
-    #"double": double,
-    "str": str,
-    "bool": bool
-}
-
-
-
-# condition building methode to convert shell input condition into real condition to use as a command.
-def build_condition(table, column, op, raw_value):
-    if op not in OPERATORS:
-        raise ValueError(f"Unknown operator '{op}'")
-    
-    for col_name, col_type in table.columns:
-        if col_name == column:
-            value = col_type(raw_value)
-            compare = OPERATORS[op]
-            return lambda row: compare(row[column], value)
-    raise ColumnError(f"Column '{column}' does not exist.")
 
 
 def cmd_create(db, args):
@@ -100,6 +71,89 @@ def cmd_delete(db, args):
         print(f"{count} row(s) deleted")
     else:
         raise ValueError(usage)
+    
+
+def cmd_save(db, args):
+    if len(args) > 1:
+        raise ValueError("Usage: SAVE [file]")
+
+    path = args[0] if args else DEFAULT_PATH
+    if not path.endswith(".json"):
+        path += ".json"
+
+    save_database(db, path)
+    print(f"> {db.name} saved to {path} ({len(db.tables)} table(s)).")
+
+
+
+def cmd_load(db, args):
+    if len(args) > 1:
+        raise ValueError("Usage: LOAD [file]")
+
+    path = args[0] if args else DEFAULT_PATH
+    if not path.endswith(".json"):
+        path += ".json"
+
+    loaded = load_database(path)   
+
+    while True:
+        choice = input(f"> replace {db.name} ({len(db.tables)} table(s)) with {path}? unsaved changes are lost (y/n): ").strip().lower()
+        if choice == "y":
+            db.name = loaded.name
+            db.tables = loaded.tables
+            print(f"> loaded {db.name} from {path} ({len(db.tables)} table(s)).")
+            break
+        elif choice == "n":
+            print("> load cancelled.")
+            break
+        else:
+            print("> invalid input, please type y or n.")
+            
+            
+   
+def cmd_drop(db, args):
+    if len(args) != 1:
+        raise ValueError("Usage: DROP <table>")
+
+    name = args[0]
+    db.get_table(name)   
+
+    while True:
+        choice = input(f"> sure you want to drop {name} from {db.name}? (y/n): ").strip().lower()
+        if choice == "y":
+            db.drop_table(name)
+            print(f"> {name} deleted from {db.name}.")
+            break
+        elif choice == "n":
+            print("> drop cancelled.")
+            break
+        else:
+            print("> invalid input, please type y or n.")
+    
+    
+def cmd_help(db, args):
+    if len(args) == 0:
+        print("Available commands:")
+        for name, entry in HELP.items():
+            print(f"  {name.ljust(8)} {entry['info']}")
+        print("Type HELP <command> for details.")
+    elif len(args) == 1:
+        name = args[0].upper()
+        if name not in HELP:
+            raise ValueError(f"Unknown command: {args[0]}")
+        entry = HELP[name]
+        print(f"{name} - {entry['info']}")
+        print("Usage:")
+        for line in entry["usage"]:
+            print(f"  {line}")
+        print("Examples:")
+        for line in entry["examples"]:
+            print(f"  {line}")
+        for note in entry.get("notes", []):
+            print(f"Note: {note}")
+    else:
+        raise ValueError("Usage: HELP [command]")
+        
 
     
     
@@ -108,6 +162,10 @@ COMMANDS = {
     "INSERT": cmd_insert,
     "SELECT": cmd_select,
     "DELETE": cmd_delete,
+    "DROP"  : cmd_drop,
+    "HELP"  : cmd_help,
+    "SAVE"  : cmd_save,
+    "LOAD"  : cmd_load
 }
     
     

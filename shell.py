@@ -1,6 +1,6 @@
 import shlex
 from commands import COMMANDS
-from errors import TableNotFoundError, ColumnError, TypeMismatchError
+from errors import TableNotFoundError, ColumnError, TypeMismatchError, TableExistsError
 
 
 def run_shell(db):
@@ -17,5 +17,5 @@ def run_shell(db):
                 print(f"Unknown command: {name}")
                 continue
             COMMANDS[name](db, args)
-        except (ValueError, TableNotFoundError, ColumnError, TypeMismatchError) as e:
+        except (ValueError, TableNotFoundError, ColumnError, TypeMismatchError, TableExistsError) as e:
             print(f"Error: {e}")

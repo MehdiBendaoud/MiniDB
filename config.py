@@ -1,0 +1,101 @@
+import operator
+from errors import ColumnError
+
+TYPES = {"int": int, "str": str, "float": float, "bool": bool}
+TYPE_NAMES = {t: name for name, t in TYPES.items()}
+
+
+OPERATORS = {
+    "=": operator.eq,
+    "!=": operator.ne,
+    ">": operator.gt,
+    "<": operator.lt,
+    ">=": operator.ge,
+    "<=": operator.le,
+}
+
+DEFAULT_PATH = "minidb.json"
+
+
+HELP = {
+    "CREATE": {
+        "info": "Create a new table",
+        "usage": ["CREATE <table> <column:type> [<column:type> ...]"],
+        "examples": ["CREATE students id:int name:str age:int"],
+        "notes": [f"Available types: {', '.join(TYPES)}"],
+    },
+    "INSERT": {
+        "info": "Add a row to a table",
+        "usage": ["INSERT <table> <value1> <value2> ..."],
+        "examples": ["INSERT students 1 Ali 20",
+                     'INSERT students 2 "Mohamed Amine" 21'],
+        "notes": ["Values go in column order.",
+                  "Use quotes around text that contains spaces."],
+    },
+    "SELECT": {
+        "info": "Show all rows of a table",
+        "usage": ["SELECT <table>"],
+        "examples": ["SELECT students"],
+    },
+    "DELETE": {
+        "info": "Delete rows by number or by condition",
+        "usage": ["DELETE <table> ROW <n>",
+                  "DELETE <table> WHERE <column> <op> <value>"],
+        "examples": ["DELETE students ROW 2",
+                     "DELETE students WHERE age > 20"],
+        "notes": ["Row numbers start at 1.",
+                  "Operators: = != > < >= <=",
+                  "Put spaces around the operator."],
+    },
+    "DROP": {
+        "info": "Delete a whole table (asks for confirmation)",
+        "usage": ["DROP <table>"],
+        "examples": ["DROP students"],
+        "notes": ["Answer y to confirm or n to cancel."],
+    },
+    "SAVE": {
+        "info": "Save the database to a JSON file",
+        "usage": ["SAVE", "SAVE <file>"],
+        "examples": ["SAVE", "SAVE backup"],
+        "notes": [f"Default file: {DEFAULT_PATH}"
+                "The .json extension is added if missing."],
+    },
+    "LOAD": {
+        "info": "Load a database from a JSON file",
+        "usage": ["LOAD", "LOAD <file>"],
+        "examples": ["LOAD", "LOAD backup"],
+        "notes": [f"Default file: {DEFAULT_PATH}",
+                "Replaces the current database; unsaved changes are lost."],
+    },
+    "HELP": {
+        "info": "Show this help",
+        "usage": ["HELP", "HELP <command>"],
+        "examples": ["HELP delete"],
+    },
+    "EXIT": {
+        "info": "Leave the shell",
+        "usage": ["EXIT"],
+        "examples": ["EXIT"],
+    },
+}
+
+
+# condition building methode to convert shell input condition into real condition to use as a command.
+def build_condition(table, column, op, raw_value):
+    if op not in OPERATORS:
+        raise ValueError(f"Unknown operator '{op}'")
+    
+    for col_name, col_type in table.columns:
+        if col_name == column:
+            value = col_type(raw_value)
+            compare = OPERATORS[op]
+            return lambda row: compare(row[column], value)
+    raise ColumnError(f"Column '{column}' does not exist.")
+
+
+import re
+
+def _compact(text):
+    def collapse(match):
+        return re.sub(r"\s*\n\s*", " ", match.group(0))
+    return re.sub(r"\[[^\[\]{}]*\]", collapse, text)

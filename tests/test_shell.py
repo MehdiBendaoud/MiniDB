@@ -1,0 +1,57 @@
+import unittest
+from unittest.mock import patch
+
+from database import Database
+from shell import run_shell
+
+
+class TestShell(unittest.TestCase):
+    def setUp(self):
+        self.db = Database("minidb")
+
+    def test_exit_stops_shell(self):
+        with patch("builtins.input", side_effect=["EXIT"]):
+            run_shell(self.db)
+
+    def test_empty_input_is_ignored(self):
+        with patch("builtins.input", side_effect=["", "EXIT"]):
+            with patch("builtins.print") as printed:
+                run_shell(self.db)
+
+        printed.assert_not_called()
+
+    def test_unknown_command_prints_error(self):
+        with patch("builtins.input", side_effect=["UNKNOWN", "EXIT"]):
+            with patch("builtins.print") as printed:
+                run_shell(self.db)
+
+        printed.assert_called_once_with("Unknown command: UNKNOWN")
+
+    def test_create_command_dispatches_to_database(self):
+        with patch(
+            "builtins.input",
+            side_effect=["CREATE users id:int name:str", "EXIT"]
+        ):
+            run_shell(self.db)
+
+        table = self.db.get_table("users")
+        self.assertEqual(table.columns, [("id", int), ("name", str)])
+
+    def test_command_error_is_printed(self):
+        with patch("builtins.input", side_effect=["CREATE users", "EXIT"]):
+            with patch("builtins.print") as printed:
+                run_shell(self.db)
+
+        printed.assert_called_once_with(
+            "Error: Usage: CREATE <table> <column1:type1> <column2:type2> ..."
+        )
+
+    def test_commands_are_not_case_sensitive(self):
+        with patch("builtins.input", side_effect=["create users id:int", "EXIT"]):
+            run_shell(self.db)
+
+        self.assertTrue(self.db.table_exist("users"))
+
+
+if __name__ == "__main__":
+    unittest.main()

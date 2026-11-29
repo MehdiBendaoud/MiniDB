@@ -1,9 +1,7 @@
 from errors import TableNotFoundError, TableExistsError, ColumnError, TypeMismatchError
+from config import TYPE_NAMES, TYPES
 
 
-
-TYPES = {"int": int, "str": str, "float": float, "bool": bool}
-TYPE_NAMES = {t: name for name, t in TYPES.items()}
 
 class Table:
     def __init__(self, name, columns):

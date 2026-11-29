@@ -7,11 +7,11 @@ class Database:
             self.name = name
             self.tables = {}
             
-    def name_exist(self, name):
+    def table_exist(self, name):
         return name in self.tables
     
     def create_table(self, name, columns):
-        if not self.name_exist(name):
+        if not self.table_exist(name):
             table = Table(name, columns)
             self.tables[name] = table
         
@@ -19,20 +19,18 @@ class Database:
         
     
     def get_table(self, name):
-        if self.name_exist(name):
+        if self.table_exist(name):
             return self.tables[name]
         
         else:
-            raise TableNotFoundError("error : table not found.")
+            raise TableNotFoundError("table not found.")
         
     def drop_table(self, name):
-        if self.name_exist(name):
-            del self.tables[name]
+        self.get_table(name)
+        del self.tables[name]
               
-        else:
-            raise TableNotFoundError("error : table not found or already deleted.")
         
-    
+        
     def list_table(self):
         return [table for table in self.tables]
     
