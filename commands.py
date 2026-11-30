@@ -1,28 +1,52 @@
 from errors import TypeMismatchError, TableExistsError, TableNotFoundError, ColumnError
-from config import TYPE_NAMES, TYPES, build_condition, HELP, DEFAULT_PATH
+from config import TYPES, build_condition, HELP, DEFAULT_PATH, OPERATORS
 from storage import save_database, load_database
 
 
 
 
 def cmd_create(db, args):
-    usage = "Usage: CREATE <table> <column1:type1> <column2:type2> ..."
+    usage = (
+        "Usage: CREATE <table> <column[(unit)]:type> "
+        "[<column[(unit)]:type> ...]"
+    )
     if len(args) < 2:
         raise ValueError(usage)
 
     columns = []
+    units = {}
     name = args[0]
 
     for arg in args[1:]:
-        column = arg.split(":")
-        if len(column) != 2:
+        column_spec, separator, type_name = arg.partition(":")
+        if not separator or ":" in type_name or not column_spec:
             raise ValueError(f"Invalid column definition: {arg}")
-        data_name, type_name = column
         if type_name not in TYPES:
             raise ValueError(f"Unknown type: {type_name}")
 
+        unit = None
+        if "(" in column_spec or ")" in column_spec:
+            if (
+                column_spec.count("(") != 1
+                or column_spec.count(")") != 1
+                or not column_spec.endswith(")")
+            ):
+                raise ValueError(f"Invalid column definition: {arg}")
+            data_name, unit = column_spec[:-1].split("(", 1)
+            if not data_name or not unit:
+                raise ValueError(f"Invalid column definition: {arg}")
+        else:
+            data_name = column_spec
+
+        if unit is not None:
+            if TYPES[type_name] not in (int, float):
+                raise ValueError(
+                    f"Column '{data_name}' must use int or float to have a unit."
+                )
+            units[data_name] = unit
+
         columns.append((data_name, TYPES[type_name]))
-    db.create_table(name, columns)
+    db.create_table(name, columns, units)
     print(f"--> table {name} created.")
 
 
@@ -67,9 +91,39 @@ def cmd_insert(db, args):
 
 # table select command methode to convert row into real row to select table from database.
 def cmd_select(db, args):
-    if len(args) != 1:
-        raise ValueError("Usage: SELECT <table>")
-    db.get_table(args[0]).display()
+    usage = (
+        "Usage: SELECT <table> [WHERE <column> [<column> ...] | "
+        "WHERE <column> <op> <value> | ROW <n> | CELL <n> <column>]"
+    )
+    if not args:
+        raise ValueError(usage)
+
+    table = db.get_table(args[0])
+    if len(args) == 1:
+        table.display()
+        return
+
+    mode = args[1].upper()
+    if mode == "ROW" and len(args) == 3:
+        row = table.get_row(int(args[2]))
+        table.display(rows=[row])
+    elif mode == "CELL" and len(args) == 4:
+        value = table.get_cell(int(args[2]), args[3])
+        table.display(rows=[[value]], columns=[args[3]])
+    elif mode == "WHERE":
+        selection = args[2:]
+        if len(selection) == 3 and selection[1] in OPERATORS:
+            condition = build_condition(
+                table, selection[0], selection[1], selection[2]
+            )
+            table.display(rows=table.select(condition=condition))
+        elif selection and not any(token in OPERATORS for token in selection):
+            rows = table.select(*selection)
+            table.display(rows=rows, columns=selection)
+        else:
+            raise ValueError(usage)
+    else:
+        raise ValueError(usage)
         
 
 

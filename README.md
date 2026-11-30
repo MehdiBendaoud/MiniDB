@@ -13,6 +13,7 @@ inspect rows, delete data, and save or load a database using a JSON file.
 - Create databases and tables with named, typed columns.
 - Store multiple rows in each table.
 - Insert one row or several comma-separated rows in one command.
+- Display numeric values with optional per-column suffixes such as `$` or `%`.
 - Display a table's rows in a readable, aligned format.
 - Delete a row by its displayed row number, or delete rows matching a condition.
 - Save the complete database to a JSON file and load it later.
@@ -50,10 +51,12 @@ stands for the `minidb>` prompt; do not type the prompt itself.
 ### `CREATE` — make a table
 
 Give the table a name and at least one column. Each column is written as
-`column_name:type`.
+`column_name:type`. For an integer or float column, you can optionally add a
+display suffix in parentheses before the type:
 
 ```text
 CREATE students id:int name:str age:int
+CREATE payroll name:str salary($):float bonus(%):int
 ```
 
 Supported column types:
@@ -66,7 +69,8 @@ Supported column types:
 | `bool` | Boolean |
 
 Table names must be unique within the database. Creating a table that already
-exists reports an error.
+exists reports an error. Units can only be used with `int` and `float` columns.
+They are formatting metadata, not part of the column name or stored value.
 
 ### `INSERT` — add rows
 
@@ -90,17 +94,57 @@ INSERT students 5 "Smith, Alex" 23
 ```
 
 MiniDB checks the value count and converts each value to its column's type
-before adding the rows.
+before adding the rows. For a column with a display suffix, enter only the
+number; do not type the suffix:
+
+```text
+CREATE payroll name:str salary($):float bonus(%):int
+INSERT payroll John 3000 40
+SELECT payroll
+```
+
+The table displays `3000.0$` and `40%`, while keeping the values numeric.
+Conditions use the plain number too:
+
+```text
+SELECT payroll WHERE salary > 3000
+```
+
+Unit metadata is saved with the table and restored by `LOAD`.
 
 ### `SELECT` — display a table
+
+Display every column and row:
 
 ```text
 SELECT students
 ```
 
-This command displays all columns and rows in the named table. The Python
-`Table.select()` method can also return selected columns, but the command-line
-`SELECT` command currently displays the whole table only.
+Display one or more columns for every row:
+
+```text
+SELECT users WHERE name
+SELECT users WHERE name salary
+```
+
+In this column-selection form, `WHERE` is followed only by column names. To
+filter rows, add a comparison operator and a value. Every matching row is
+displayed with all of its columns; multiple rows can match:
+
+```text
+SELECT users WHERE name = John
+SELECT users WHERE salary > 3000
+```
+
+Access a complete row by its 1-based position, or one cell by row position and
+column name:
+
+```text
+SELECT users ROW 2
+SELECT users CELL 2 salary
+```
+
+Filtering only displays results; it does not change or delete the stored rows.
 
 ### `DELETE` — remove rows
 
@@ -208,7 +252,7 @@ first two rows, provided the database was loaded from the save file first.
 ├── shell.py       # Reads command lines and dispatches commands
 ├── commands.py    # Implements CREATE, INSERT, SELECT, DELETE, DROP, SAVE, LOAD, HELP
 ├── database.py    # Database and table collection behavior
-├── table.py       # Table columns, row validation, selection, deletion, display
+├── table.py       # Table columns, row validation/access, selection, deletion, display
 ├── config.py      # Supported types, operators, help text, and default file path
 ├── storage.py     # JSON serialization and file save/load operations
 ├── errors.py      # MiniDB-specific exception classes
@@ -236,7 +280,8 @@ JSON serialization, save/load, and error cases.
 
 This project is still evolving. Some useful areas to explore next are:
 
-- Add command-line selection of individual columns, filtering, and sorting.
+- Add sorting and more advanced query options.
+- Allow selected columns and row filters to be combined in one `SELECT`.
 - Improve boolean input parsing. Currently the `bool` type uses Python's
   built-in conversion, where any non-empty text (including `"False"`) converts
   to `True`.
@@ -252,4 +297,6 @@ The project is intentionally being developed step by step as a way to learn.
 
 MiniDB is a work in progress. I am using it to practise building a program in
 small pieces, testing behavior, and learning how data can be represented and
-stored. Suggestions and constructive feedback are welcome.
+stored. See [the unit suffix learner notes](./notes/UNIT_SUFFIX_EXPLANATION.md)
+for a walkthrough of how display units stay separate from numeric values.
+Suggestions and constructive feedback are welcome.

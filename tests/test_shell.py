@@ -37,6 +37,28 @@ class TestShell(unittest.TestCase):
         table = self.db.get_table("users")
         self.assertEqual(table.columns, [("id", int), ("name", str)])
 
+    def test_create_and_insert_command_support_unit_suffixes(self):
+        with patch(
+            "builtins.input",
+            side_effect=[
+                "CREATE payroll name:str salary($):float bonus(%):int",
+                'INSERT payroll "John Doe" 3000 40',
+                "SELECT payroll",
+                "EXIT",
+            ],
+        ):
+            with patch("builtins.print") as printed:
+                run_shell(self.db)
+
+        output = "\n".join(str(call.args[0]) for call in printed.call_args_list)
+        self.assertIn("salary($)", output)
+        self.assertIn("3000.0$", output)
+        self.assertIn("40%", output)
+        self.assertEqual(
+            self.db.get_table("payroll").rows,
+            [["John Doe", 3000.0, 40]],
+        )
+
     def test_insert_command_accepts_comma_separated_rows(self):
         with patch(
             "builtins.input",
@@ -53,13 +75,41 @@ class TestShell(unittest.TestCase):
             [["John, Doe", 25, 1001], ["Mia", 22, 1002]],
         )
 
+    def test_select_command_displays_all_rows_matching_condition(self):
+        with patch(
+            "builtins.input",
+            side_effect=[
+                "CREATE users id:int name:str salary:int",
+                "INSERT users 1 John 2500, 2 John 3500, 3 Mia 4200",
+                "SELECT users WHERE name = John",
+                "EXIT",
+            ],
+        ):
+            with patch("builtins.print") as printed:
+                run_shell(self.db)
+
+        output = "\n".join(
+            str(call.args[0])
+            for call in printed.call_args_list
+            if str(call.args[0]).startswith("|")
+        )
+        self.assertIn("John", output)
+        self.assertIn("2500", output)
+        self.assertIn("3500", output)
+        self.assertNotIn("Mia", output)
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[1, "John", 2500], [2, "John", 3500], [3, "Mia", 4200]],
+        )
+
     def test_command_error_is_printed(self):
         with patch("builtins.input", side_effect=["CREATE users", "EXIT"]):
             with patch("builtins.print") as printed:
                 run_shell(self.db)
 
         printed.assert_called_once_with(
-            "Error: Usage: CREATE <table> <column1:type1> <column2:type2> ..."
+            "Error: Usage: CREATE <table> <column[(unit)]:type> "
+            "[<column[(unit)]:type> ...]"
         )
 
     def test_commands_are_not_case_sensitive(self):

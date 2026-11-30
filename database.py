@@ -10,9 +10,9 @@ class Database:
     def table_exist(self, name):
         return name in self.tables
     
-    def create_table(self, name, columns):
+    def create_table(self, name, columns, units=None):
         if not self.table_exist(name):
-            table = Table(name, columns)
+            table = Table(name, columns, units)
             self.tables[name] = table
         
         else: raise TableExistsError("error : table already exist.")

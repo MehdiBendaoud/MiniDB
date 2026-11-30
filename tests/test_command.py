@@ -35,6 +35,27 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(table.name, "users")
         self.assertEqual(table.columns, [("id", int), ("name", str)])
 
+    def test_cmd_create_stores_numeric_column_units_as_display_metadata(self):
+        cmd_create(
+            self.db,
+            ["payroll", "name:str", "salary($):float", "bonus(%):int"],
+        )
+
+        table = self.db.get_table("payroll")
+        self.assertEqual(
+            table.columns,
+            [("name", str), ("salary", float), ("bonus", int)],
+        )
+        self.assertEqual(table.units, {"salary": "$", "bonus": "%"})
+
+    def test_cmd_create_rejects_units_on_non_numeric_columns(self):
+        with self.assertRaisesRegex(ValueError, "must use int or float"):
+            cmd_create(self.db, ["users", "name($):str"])
+
+    def test_cmd_create_rejects_malformed_unit_syntax(self):
+        with self.assertRaises(ValueError):
+            cmd_create(self.db, ["users", "salary($:float"])
+
     def test_cmd_create_too_few_arguments_raises(self):
         with self.assertRaises(ValueError):
             cmd_create(self.db, ["users"])
@@ -62,6 +83,33 @@ class TestCommands(unittest.TestCase):
             self.db.get_table("users").rows,
             [[1, "Alice", 9.5]]
         )
+
+    def test_unit_suffix_is_displayed_but_not_added_to_stored_value(self):
+        cmd_create(self.db, ["payroll", "salary($):float", "bonus(%):int"])
+        table = self.db.get_table("payroll")
+        cmd_insert(self.db, ["payroll", "3000", "40"])
+
+        self.assertEqual(table.rows, [[3000.0, 40]])
+
+        with patch("builtins.print") as printed:
+            table.display()
+
+        output = "\n".join(str(call.args[0]) for call in printed.call_args_list)
+        self.assertIn("salary($)", output)
+        self.assertIn("3000.0$", output)
+        self.assertIn("bonus(%)", output)
+        self.assertIn("40%", output)
+
+    def test_unit_suffixed_values_remain_numeric_for_conditions(self):
+        cmd_create(self.db, ["payroll", "salary($):float"])
+        table = self.db.get_table("payroll")
+        table.insert([2500.0])
+        table.insert([3500.0])
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["payroll", "WHERE", "salary", ">", "3000"])
+
+        display.assert_called_once_with(rows=[[3500.0]])
 
     def test_cmd_insert_adds_multiple_comma_separated_rows(self):
         cmd_create(self.db, ["users", "name:str", "age:int", "id:int"])
@@ -125,6 +173,70 @@ class TestCommands(unittest.TestCase):
             cmd_select(self.db, ["users"])
 
         display.assert_called_once_with()
+
+    def test_cmd_select_where_displays_every_matching_full_row(self):
+        cmd_create(self.db, ["users", "id:int", "name:str", "salary:int"])
+        table = self.db.get_table("users")
+        table.insert([1, "John", 2500])
+        table.insert([2, "John", 3500])
+        table.insert([3, "Mia", 4200])
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["users", "WHERE", "name", "=", "John"])
+
+        display.assert_called_once_with(rows=[
+            [1, "John", 2500],
+            [2, "John", 3500],
+        ])
+
+    def test_cmd_select_where_with_no_matches_displays_no_rows(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        table = self.db.get_table("users")
+        table.insert([1, "John"])
+
+        with patch("builtins.print") as printed:
+            cmd_select(self.db, ["users", "WHERE", "name", "=", "Mia"])
+
+        printed.assert_called_once_with("No rows found in table 'users'.")
+
+    def test_cmd_select_where_column_list_displays_projection(self):
+        cmd_create(self.db, ["users", "id:int", "name:str", "salary:int"])
+        table = self.db.get_table("users")
+        table.insert([1, "John", 2500])
+        table.insert([2, "Mia", 3500])
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["users", "WHERE", "name", "salary"])
+
+        display.assert_called_once_with(
+            rows=[["John", 2500], ["Mia", 3500]],
+            columns=["name", "salary"],
+        )
+
+    def test_cmd_select_row_displays_requested_row(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        table = self.db.get_table("users")
+        table.insert([1, "John"])
+        table.insert([2, "Mia"])
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["users", "ROW", "2"])
+
+        display.assert_called_once_with(rows=[[2, "Mia"]])
+
+    def test_cmd_select_cell_displays_requested_value(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        table = self.db.get_table("users")
+        table.insert([1, "John"])
+        table.insert([2, "Mia"])
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["users", "CELL", "2", "name"])
+
+        display.assert_called_once_with(
+            rows=[["Mia"]],
+            columns=["name"],
+        )
 
     def test_cmd_select_wrong_argument_count_raises(self):
         with self.assertRaises(ValueError):

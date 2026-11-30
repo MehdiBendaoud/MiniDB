@@ -34,6 +34,60 @@ class TestTable(unittest.TestCase):
         with self.assertRaises(ColumnError):
             self.table.insert([1, "Alice"])
             
+
+class TestSelectAndAccess(unittest.TestCase):
+    def setUp(self):
+        self.table = Table(
+            "users",
+            [("id", int), ("name", str), ("salary", int)],
+        )
+        self.table.insert([1, "John", 2500])
+        self.table.insert([2, "Jones", 3500])
+        self.table.insert([3, "John", 4200])
+
+    def test_select_filters_all_matching_rows(self):
+        rows = self.table.select(
+            condition=lambda row: row["name"].startswith("Jo")
+        )
+
+        self.assertEqual(
+            rows,
+            [[1, "John", 2500], [2, "Jones", 3500], [3, "John", 4200]],
+        )
+
+    def test_select_filters_and_projects_multiple_columns(self):
+        rows = self.table.select(
+            "name",
+            "salary",
+            condition=lambda row: row["salary"] > 3000,
+        )
+
+        self.assertEqual(rows, [["Jones", 3500], ["John", 4200]])
+
+    def test_select_unknown_column_raises(self):
+        with self.assertRaises(ColumnError):
+            self.table.select("email")
+
+    def test_get_row_uses_one_based_index_and_returns_copy(self):
+        row = self.table.get_row(2)
+        row[1] = "Changed"
+
+        self.assertEqual(self.table.rows[1], [2, "Jones", 3500])
+        with self.assertRaises(ValueError):
+            self.table.get_row(0)
+
+    def test_get_column_returns_values_and_rejects_unknown_column(self):
+        self.assertEqual(self.table.get_column("name"), ["John", "Jones", "John"])
+        with self.assertRaises(ColumnError):
+            self.table.get_column("email")
+
+    def test_get_cell_returns_value_at_row_and_column(self):
+        self.assertEqual(self.table.get_cell(2, "salary"), 3500)
+        with self.assertRaises(ColumnError):
+            self.table.get_cell(2, "email")
+        with self.assertRaises(ValueError):
+            self.table.get_cell(4, "salary")
+
     
     
 class TestDelete(unittest.TestCase):

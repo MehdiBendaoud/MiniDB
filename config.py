@@ -21,9 +21,18 @@ DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "minidb.
 HELP = {
     "CREATE": {
         "info": "Create a new table",
-        "usage": ["CREATE <table> <column:type> [<column:type> ...]"],
-        "examples": ["CREATE students id:int name:str age:int"],
-        "notes": [f"Available types: {', '.join(TYPES)}"],
+        "usage": [
+            "CREATE <table> <column[(unit)]:type> "
+            "[<column[(unit)]:type> ...]"
+        ],
+        "examples": [
+            "CREATE students id:int name:str age:int",
+            "CREATE payroll name:str salary($):float bonus(%):int",
+        ],
+        "notes": [
+            f"Available types: {', '.join(TYPES)}",
+            "Units are display-only and can be added to int or float columns.",
+        ],
     },
     "INSERT": {
         "info": "Add one or more rows to a table",
@@ -35,9 +44,27 @@ HELP = {
                   "Use quotes around text that contains spaces."],
     },
     "SELECT": {
-        "info": "Show all rows of a table",
-        "usage": ["SELECT <table>"],
-        "examples": ["SELECT students"],
+        "info": "Display a table, selected columns, rows, or cells",
+        "usage": [
+            "SELECT <table>",
+            "SELECT <table> WHERE <column> [<column> ...]",
+            "SELECT <table> WHERE <column> <op> <value>",
+            "SELECT <table> ROW <n>",
+            "SELECT <table> CELL <n> <column>",
+        ],
+        "examples": [
+            "SELECT students",
+            "SELECT users WHERE name salary",
+            "SELECT users WHERE salary > 3000",
+            "SELECT users ROW 2",
+            "SELECT users CELL 2 salary",
+        ],
+        "notes": [
+            "WHERE followed by column names displays those columns for every row.",
+            "WHERE with an operator filters rows and displays all their columns.",
+            "Row numbers start at 1. CELL takes a row number and a column name.",
+            "Operators: = != > < >= <=",
+        ],
     },
     "DELETE": {
         "info": "Delete rows by number or by condition",

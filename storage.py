@@ -28,7 +28,7 @@ def load_database(path):
         return Database.from_dict(data)
     except FileNotFoundError:
         raise StorageError(f"File '{path}' does not exist.")
-    except (json.JSONDecodeError, KeyError, TypeError) as e:
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
         raise StorageError(f"File '{path}' is corrupted or invalid: {e!r}")
     except OSError as e:
         raise StorageError(f"Could not read '{path}': {e}")

@@ -22,6 +22,31 @@ class TestTableSerialization(unittest.TestCase):
         self.assertEqual(restored.columns, original.columns)
         self.assertEqual(restored.rows, original.rows)
 
+    def test_round_trip_keeps_column_units(self):
+        original = Table(
+            "payroll",
+            [("salary", float), ("bonus", int)],
+            {"salary": "$", "bonus": "%"},
+        )
+        original.insert([3000.0, 40])
+
+        restored = Table.from_dict("payroll", original.to_dict())
+
+        self.assertEqual(restored.units, {"salary": "$", "bonus": "%"})
+        self.assertEqual(restored.rows, [[3000.0, 40]])
+
+    def test_loading_older_table_data_defaults_to_no_units(self):
+        restored = Table.from_dict(
+            "students",
+            {
+                "columns": [["id", "int"]],
+                "rows": [[1]],
+            },
+        )
+
+        self.assertEqual(restored.units, {})
+        self.assertEqual(restored.rows, [[1]])
+
     def test_to_dict_uses_type_names(self):
         table = Table("students", [("id", int), ("name", str)])
         data = table.to_dict()
@@ -109,6 +134,16 @@ class TestSaveLoad(unittest.TestCase):
             loaded.tables["students"].rows,
             [[1, "Ali"], [2, "سارة"], [3, "Omar"]],
         )
+
+    def test_save_and_load_preserve_column_units(self):
+        self.db.create_table("payroll", [("salary", float)], {"salary": "$"})
+        self.db.get_table("payroll").insert([3000.0])
+
+        save_database(self.db, self.path)
+        loaded = load_database(self.path)
+
+        self.assertEqual(loaded.get_table("payroll").units, {"salary": "$"})
+        self.assertEqual(loaded.get_table("payroll").rows, [[3000.0]])
 
     def test_load_missing_file_raises(self):
         with self.assertRaises(StorageError):
