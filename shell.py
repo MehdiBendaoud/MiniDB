@@ -1,6 +1,6 @@
 import shlex
 from commands import COMMANDS
-from errors import TableNotFoundError, ColumnError, TypeMismatchError, TableExistsError
+from errors import MiniDBError
 
 
 def run_shell(db):
@@ -12,10 +12,15 @@ def run_shell(db):
             break
         try:
             parts = shlex.split(line)
+            if parts[0].upper() == "INSERT":
+                lexer = shlex.shlex(line, posix=True, punctuation_chars=",")
+                lexer.whitespace_split = True
+                lexer.commenters = ""
+                parts = list(lexer)
             name, args = parts[0].upper(), parts[1:]
             if name not in COMMANDS:
                 print(f"Unknown command: {name}")
                 continue
             COMMANDS[name](db, args)
-        except (ValueError, TableNotFoundError, ColumnError, TypeMismatchError, TableExistsError) as e:
+        except (MiniDBError, ValueError) as e:
             print(f"Error: {e}")

@@ -97,6 +97,19 @@ class TestSaveLoad(unittest.TestCase):
         self.assertEqual(loaded.tables["students"].columns,
                          self.db.tables["students"].columns)
 
+    def test_saving_after_reopening_keeps_previous_rows(self):
+        save_database(self.db, self.path)
+        reopened = load_database(self.path)
+        reopened.tables["students"].insert([3, "Omar"])
+
+        save_database(reopened, self.path)
+
+        loaded = load_database(self.path)
+        self.assertEqual(
+            loaded.tables["students"].rows,
+            [[1, "Ali"], [2, "سارة"], [3, "Omar"]],
+        )
+
     def test_load_missing_file_raises(self):
         with self.assertRaises(StorageError):
             load_database(os.path.join(self.tmp.name, "nope.json"))

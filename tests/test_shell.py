@@ -37,6 +37,22 @@ class TestShell(unittest.TestCase):
         table = self.db.get_table("users")
         self.assertEqual(table.columns, [("id", int), ("name", str)])
 
+    def test_insert_command_accepts_comma_separated_rows(self):
+        with patch(
+            "builtins.input",
+            side_effect=[
+                "CREATE users name:str age:int id:int",
+                'INSERT users "John, Doe" 25 1001, Mia 22 1002',
+                "EXIT",
+            ],
+        ):
+            run_shell(self.db)
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [["John, Doe", 25, 1001], ["Mia", 22, 1002]],
+        )
+
     def test_command_error_is_printed(self):
         with patch("builtins.input", side_effect=["CREATE users", "EXIT"]):
             with patch("builtins.print") as printed:

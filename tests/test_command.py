@@ -63,6 +63,49 @@ class TestCommands(unittest.TestCase):
             [[1, "Alice", 9.5]]
         )
 
+    def test_cmd_insert_adds_multiple_comma_separated_rows(self):
+        cmd_create(self.db, ["users", "name:str", "age:int", "id:int"])
+
+        cmd_insert(
+            self.db,
+            ["users", "john", "25", "1001", ",", "mia", "22", "1002"],
+        )
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [["john", 25, 1001], ["mia", 22, 1002]],
+        )
+
+    def test_cmd_insert_invalid_later_row_does_not_insert_any_rows(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+
+        with self.assertRaises(ColumnError):
+            cmd_insert(
+                self.db,
+                ["users", "1", "Alice", ",", "2"],
+            )
+
+        self.assertEqual(self.db.get_table("users").rows, [])
+
+    def test_cmd_insert_conversion_error_does_not_insert_earlier_rows(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+
+        with self.assertRaises(ValueError):
+            cmd_insert(
+                self.db,
+                ["users", "1", "Alice", ",", "not-an-id", "Mia"],
+            )
+
+        self.assertEqual(self.db.get_table("users").rows, [])
+
+    def test_cmd_insert_rejects_empty_rows(self):
+        cmd_create(self.db, ["users", "id:int"])
+
+        with self.assertRaises(ValueError):
+            cmd_insert(self.db, ["users", "1", ","])
+
+        self.assertEqual(self.db.get_table("users").rows, [])
+
     def test_cmd_insert_missing_table_raises(self):
         with self.assertRaises(TableNotFoundError):
             cmd_insert(self.db, ["missing", "1"])

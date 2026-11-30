@@ -22,6 +22,6 @@ class CommandSyntaxError(MiniDBError):
     """Raised when there is a syntax error in a command."""
     pass
 
-class StorageError(Exception):
+class StorageError(MiniDBError):
     """Raised when there is a storage error."""
     pass

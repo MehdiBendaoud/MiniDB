@@ -27,20 +27,41 @@ def cmd_create(db, args):
 
 
     
-# row insert command methode to insert row into real row to insert into into table.
 def cmd_insert(db, args):
     if len(args) < 2:
-        raise ValueError("Usage: INSERT <table> <value1> <value2> ...")
-    table = db.get_table(args[0])
-    raw_values = args[1:]
-    if len(raw_values) != len(table.columns):
-        raise ColumnError(
-            f"Expected {len(table.columns)} values, got {len(raw_values)}"
+        raise ValueError(
+            "Usage: INSERT <table> <value1> <value2> ... "
+            "[, <value1> <value2> ...]"
         )
-    row = [col_type(v) for (_, col_type), v in zip(table.columns, raw_values)]
-    table.insert(row)
-    print(f"--> row {row} inserted")
-        
+    table = db.get_table(args[0])
+    raw_rows = [[]]
+    for value in args[1:]:
+        if value == ",":
+            if not raw_rows[-1]:
+                raise ValueError("INSERT rows cannot be empty.")
+            raw_rows.append([])
+        elif value and all(character == "," for character in value):
+            raise ValueError("Use a single comma only to separate INSERT rows.")
+        else:
+            raw_rows[-1].append(value)
+
+    if not raw_rows[-1]:
+        raise ValueError("INSERT rows cannot be empty.")
+
+    rows = []
+    for raw_row in raw_rows:
+        if len(raw_row) != len(table.columns):
+            raise ColumnError(
+                f"Expected {len(table.columns)} values, got {len(raw_row)}"
+            )
+        rows.append([
+            col_type(value)
+            for (_, col_type), value in zip(table.columns, raw_row)
+        ])
+
+    for row in rows:
+        table.insert(row)
+        print(f"--> row {row} inserted")
 
 
 

@@ -1,5 +1,6 @@
 import operator
 from errors import ColumnError
+import os
 
 TYPES = {"int": int, "str": str, "float": float, "bool": bool}
 TYPE_NAMES = {t: name for name, t in TYPES.items()}
@@ -14,7 +15,7 @@ OPERATORS = {
     "<=": operator.le,
 }
 
-DEFAULT_PATH = "minidb.json"
+DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "minidb.json")
 
 
 HELP = {
@@ -25,11 +26,12 @@ HELP = {
         "notes": [f"Available types: {', '.join(TYPES)}"],
     },
     "INSERT": {
-        "info": "Add a row to a table",
-        "usage": ["INSERT <table> <value1> <value2> ..."],
+        "info": "Add one or more rows to a table",
+        "usage": ["INSERT <table> <value1> <value2> ... [, <value1> <value2> ...]"],
         "examples": ["INSERT students 1 Ali 20",
-                     'INSERT students 2 "Mohamed Amine" 21'],
-        "notes": ["Values go in column order.",
+                     'INSERT students 2 "Mohamed Amine" 21',
+                     "INSERT users john 25 1001 , mia 22 1002 , michal 24 1003"],
+        "notes": ["Values go in column order; separate rows with commas.",
                   "Use quotes around text that contains spaces."],
     },
     "SELECT": {
@@ -57,7 +59,8 @@ HELP = {
         "info": "Save the database to a JSON file",
         "usage": ["SAVE", "SAVE <file>"],
         "examples": ["SAVE", "SAVE backup"],
-        "notes": [f"Default file: {DEFAULT_PATH}"
+        "notes": [f"Default file: {DEFAULT_PATH}",
+                "Overwrites the file with the current database; previous file is backed up as .bak.",
                 "The .json extension is added if missing."],
     },
     "LOAD": {
