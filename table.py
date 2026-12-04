@@ -1,6 +1,7 @@
+import re
+
 from errors import ColumnError, TypeMismatchError
 from config import TYPE_NAMES, TYPES
-
 
 
 class Table:
@@ -41,16 +42,28 @@ class Table:
         if not columns and condition is None:
             return self.rows
 
+        matching_rows, _ = self.select_with_row_numbers(
+            *columns, condition=condition
+        )
+        return matching_rows
+
+    def select_with_row_numbers(self, *columns, condition=None):
         selected_indices = (
             [self._column_index(column) for column in columns]
             if columns
             else list(range(len(self.columns)))
         )
-        matching_rows = [
-            row for row in self.rows
+        indexed_rows = [
+            (row_number, row)
+            for row_number, row in enumerate(self.rows, start=1)
             if condition is None or condition(self._as_dict(row))
         ]
-        return [[row[i] for i in selected_indices] for row in matching_rows]
+        rows = [
+            [row[index] for index in selected_indices]
+            for _, row in indexed_rows
+        ]
+        row_numbers = [row_number for row_number, _ in indexed_rows]
+        return rows, row_numbers
 
     def get_row(self, index):
         if not 1 <= index <= len(self.rows):
@@ -65,11 +78,52 @@ class Table:
         row = self.get_row(row_index)
         return row[self._column_index(column)]
 
+    def get_cell_by_address(self, address):
+        row_number, column_index = self.get_cell_coordinates(address)
+        row = self.get_row(row_number)
+        return row[column_index]
+
+    def get_cell_coordinates(self, address):
+        if not isinstance(address, str):
+            raise ValueError("Cell address must be text, such as A1.")
+
+        match = re.fullmatch(r"([A-Za-z]+)([1-9][0-9]*)", address)
+        if match is None:
+            raise ValueError(
+                f"Invalid cell address '{address}'. "
+                "Use a column letter and row number, such as A1."
+            )
+
+        column_label, row_text = match.groups()
+        return int(row_text), self._column_index_from_label(column_label)
+
+    def _column_index_from_label(self, column_label):
+        if not isinstance(column_label, str) or not re.fullmatch(
+            r"[A-Za-z]+", column_label
+        ):
+            raise ColumnError(f"Invalid column label '{column_label}'.")
+
+        column_index = 0
+        for letter in column_label.upper():
+            column_index = column_index * 26 + ord(letter) - ord("A") + 1
+        column_index -= 1
+
+        if column_index >= len(self.columns):
+            raise ColumnError(f"Column '{column_label.upper()}' does not exist.")
+
+        return column_index
+
     def _column_index(self, column):
         for index, (column_name, _) in enumerate(self.columns):
             if column_name == column:
                 return index
         raise ColumnError(f"Column '{column}' does not exist.")
+
+    def get_column_index(self, column):
+        try:
+            return self._column_index(column)
+        except ColumnError:
+            return self._column_index_from_label(column)
     
     
     
@@ -88,17 +142,156 @@ class Table:
         self.rows = [row for row in self.rows if not condition(self._as_dict(row))]
         return original_count - len(self.rows)
     
+    def delete_cell(self, row_index, column):
+        row = self.get_row(row_index)
+        column_index = self._column_index(column)
+        row[column_index] = None
+        self.rows[row_index - 1] = row
+        return 1
+
+    def delete_cell_by_address(self, address):
+        row_number, column_index = self.get_cell_coordinates(address)
+        row = self.get_row(row_number)
+        row[column_index] = None
+        self.rows[row_number - 1] = row
+        return 1
+
+    def delete_columns(self, *columns):
+        if not columns:
+            raise ValueError("Provide at least one column to delete.")
+
+        column_indices = {
+            self.get_column_index(column) for column in columns
+        }
+
+        if len(column_indices) == len(self.columns):
+            raise ValueError("Cannot delete all columns from a table.")
+
+        remaining_indices = [
+            index
+            for index in range(len(self.columns))
+            if index not in column_indices
+        ]
+        self.columns = [self.columns[index] for index in remaining_indices]
+        self.rows = [
+            [row[index] for index in remaining_indices]
+            for row in self.rows
+        ]
+
+        remaining_columns = {name for name, _ in self.columns}
+        self.units = {
+            column: suffix
+            for column, suffix in self.units.items()
+            if column in remaining_columns
+        }
+        return len(column_indices)
+
+    def update_cell(self, row_index, column, value):
+        column_index = self.get_column_index(column)
+        return self._apply_cell_updates([(row_index, column_index, value)])
+
+    def update_cell_by_address(self, address, value):
+        row_number, column_index = self.get_cell_coordinates(address)
+        return self._apply_cell_updates([(row_number, column_index, value)])
+
+    def update_row(self, row_index, values):
+        if len(values) != len(self.columns):
+            raise ColumnError(
+                f"Expected {len(self.columns)} values, got {len(values)}."
+            )
+        return self._apply_cell_updates([
+            (row_index, column_index, value)
+            for column_index, value in enumerate(values)
+        ])
+
+    def update_column(self, column, value):
+        column_index = self.get_column_index(column)
+        self._validate_updated_value(column_index, value)
+        return self._apply_cell_updates([
+            (row_number, column_index, value)
+            for row_number in range(1, len(self.rows) + 1)
+        ])
+
+    def get_range_coordinates(self, start_address, end_address):
+        start_row, start_column = self.get_cell_coordinates(start_address)
+        end_row, end_column = self.get_cell_coordinates(end_address)
+        first_row, last_row = sorted((start_row, end_row))
+        first_column, last_column = sorted((start_column, end_column))
+        self.get_row(last_row)
+        return [
+            (row_number, column_index)
+            for row_number in range(first_row, last_row + 1)
+            for column_index in range(first_column, last_column + 1)
+        ]
+
+    def update_range(self, start_address, end_address, values):
+        coordinates = self.get_range_coordinates(start_address, end_address)
+        if len(values) != len(coordinates):
+            raise ValueError(
+                f"Expected {len(coordinates)} values for this range, "
+                f"got {len(values)}."
+            )
+        return self._apply_cell_updates([
+            (row_number, column_index, value)
+            for (row_number, column_index), value in zip(coordinates, values)
+        ])
+
+    def _apply_cell_updates(self, updates):
+        updates = list(updates)
+        staged_rows = {}
+
+        for row_number, column_index, value in updates:
+            if not 1 <= row_number <= len(self.rows):
+                raise ValueError(f"Row {row_number} does not exist.")
+            if not 0 <= column_index < len(self.columns):
+                raise ColumnError(f"Column index {column_index} does not exist.")
+            self._validate_updated_value(column_index, value)
+            row_index = row_number - 1
+            row = staged_rows.setdefault(
+                row_index, list(self.rows[row_index])
+            )
+            row[column_index] = value
+
+        for row_index, row in staged_rows.items():
+            self.rows[row_index] = row
+        return len(updates)
+
+    def _validate_updated_value(self, column_index, value):
+        if value is not None and not isinstance(
+            value, self.columns[column_index][1]
+        ):
+            expected_type = self.columns[column_index][1]
+            raise TypeMismatchError(
+                f"Expected type {expected_type.__name__} for column "
+                f"'{self.columns[column_index][0]}', got "
+                f"{type(value).__name__}."
+            )
     
     
    
-    def display(self, rows=None, columns=None):
+    def display(
+        self, rows=None, columns=None, row_numbers=None, column_indices=None
+    ):
         has_selected_rows = rows is not None
         rows = self.rows if rows is None else rows
+        if row_numbers is None:
+            row_numbers = list(range(1, len(rows) + 1))
+        elif len(row_numbers) != len(rows):
+            raise ValueError("Row numbers must match the displayed rows.")
+
         column_names = (
             [column[0] for column in self.columns]
             if columns is None
             else list(columns)
         )
+        if column_indices is None:
+            column_indices = (
+                list(range(len(self.columns)))
+                if columns is None
+                else [self._column_index(column) for column in column_names]
+            )
+        elif len(column_indices) != len(column_names):
+            raise ValueError("Column indices must match the displayed columns.")
         headers = [
             f"{column}({self.units[column]})" if column in self.units else column
             for column in column_names
@@ -106,20 +299,41 @@ class Table:
         if rows:
             text_rows = [
                 [
-                    f"{value}{self.units.get(column, '')}"
+                    "NULL"
+                    if value is None
+                    else f"{value}{self.units.get(column, '')}"
                     for column, value in zip(column_names, row)
                 ]
                 for row in rows
             ]
             
             widths = [len(h) for h in headers]
+            column_labels = [
+                self._column_label(index) for index in column_indices
+            ]
+            widths = [
+                max(width, len(label))
+                for width, label in zip(widths, column_labels)
+            ]
             for row in text_rows:
                 for i, cell in enumerate(row):
                     widths[i] = max(widths[i], len(cell))
-                    
-            separator = "+" + "+".join("-" * (w + 2) for w in widths) + "+"
-            
-            def format_row(cells, originals=None):
+
+            row_number_width = max(
+                len("#"),
+                max(len(str(number)) for number in row_numbers),
+            )
+            separator = (
+                "+"
+                + "-" * (row_number_width + 2)
+                + "+"
+                + "+".join("-" * (w + 2) for w in widths)
+                + "+"
+            )
+
+            def format_row(
+                cells, row_number="", originals=None, centered=False
+            ):
                 padded = []
                 for i, (cell, w) in enumerate(zip(cells, widths)):
                     is_number = (
@@ -127,16 +341,27 @@ class Table:
                         and isinstance(originals[i], (int, float))
                         and not isinstance(originals[i], bool)
                     )
-                    padded.append(cell.rjust(w) if is_number else cell.ljust(w))
-                return "| " + " | ".join(padded) + " |"
+                    if centered:
+                        padded.append(cell.center(w))
+                    else:
+                        padded.append(cell.rjust(w) if is_number else cell.ljust(w))
+                return (
+                    f"| {str(row_number).rjust(row_number_width)} | "
+                    + " | ".join(padded)
+                    + " |"
+                )
 
             
             print(f"Table: {self.name}")
             print(separator)
-            print(format_row(headers))
+            print(format_row(column_labels, centered=True))
             print(separator)
-            for text_row, original_row in zip(text_rows, rows):
-                print(format_row(text_row, original_row))
+            print(format_row(headers, row_number="#"))
+            print(separator)
+            for row_number, text_row, original_row in zip(
+                row_numbers, text_rows, rows
+            ):
+                print(format_row(text_row, row_number, original_row))
             print(separator)
             print(f"{len(rows)} row(s)")
         
@@ -145,6 +370,15 @@ class Table:
                 print(f"No rows found in table '{self.name}'.")
             else:
                 print(f"Table '{self.name}' is empty. No rows found.")
+
+    @staticmethod
+    def _column_label(index):
+        label = ""
+        column_number = index + 1
+        while column_number:
+            column_number, remainder = divmod(column_number - 1, 26)
+            label = chr(ord("A") + remainder) + label
+        return label
             
             
     def _as_dict(self, row):

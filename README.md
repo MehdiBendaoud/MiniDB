@@ -13,6 +13,7 @@ inspect rows, delete data, and save or load a database using a JSON file.
 - Create databases and tables with named, typed columns.
 - Store multiple rows in each table.
 - Insert one row or several comma-separated rows in one command.
+- Update a cell, row, column, or rectangular cell range.
 - Display numeric values with optional per-column suffixes such as `$` or `%`.
 - Display a table's rows in a readable, aligned format.
 - Delete a row by its displayed row number, or delete rows matching a condition.
@@ -112,6 +113,46 @@ SELECT payroll WHERE salary > 3000
 
 Unit metadata is saved with the table and restored by `LOAD`.
 
+### `UPDATE` — change existing values
+
+`UPDATE` preserves the table's row and column structure. A single cell is
+addressed with its column letter and row number:
+
+```text
+UPDATE users CELL B2 Mia
+```
+
+Replace a complete row by supplying one value per column, in table order. Use
+one `NULL` to clear every cell in that row:
+
+```text
+UPDATE users ROW 2 2 Mia 31
+UPDATE users ROW 2 NULL
+```
+
+Set every cell in a column to one value, using its spreadsheet letter or
+column name:
+
+```text
+UPDATE users COLUMN age 30
+UPDATE users COLUMN B NULL
+```
+
+Update a rectangular range with one repeated value, or give one value per cell
+in row-major order (left-to-right, then top-to-bottom). Range endpoints are
+inclusive:
+
+```text
+UPDATE users RANGE B2:C3 NULL
+UPDATE users RANGE A1:B2 3 Ali 4 Sara
+```
+
+Values are converted to the destination column's type before anything changes.
+If any conversion or target is invalid, the command leaves the table unchanged.
+Use `NULL` (case-insensitive) to clear a cell; it is displayed as `NULL`.
+`NULL` is a reserved update value, so it cannot be entered as literal text
+through `UPDATE`.
+
 ### `SELECT` — display a table
 
 Display every column and row:
@@ -136,30 +177,65 @@ SELECT users WHERE name = John
 SELECT users WHERE salary > 3000
 ```
 
-Access a complete row by its 1-based position, or one cell by row position and
-column name:
+Access a complete row by its 1-based position. For a single cell, use a
+spreadsheet-style address: columns are labeled `A`, `B`, `C`, and so on, and
+rows start at `1` (the first table column is `A`). After `Z`, column labels
+continue as `AA`, `AB`, etc.:
 
 ```text
 SELECT users ROW 2
+SELECT users CELL B2
+```
+
+Displayed tables show the letter above each column name and the row number at
+the left. For example, `B2` means the value in the second row under the `B`
+column. Filtered results keep their original table row numbers.
+
+```text
++---+----+------+
+|   | A  |  B   |
++---+----+------+
+| # | id | name |
++---+----+------+
+| 1 |  1 | John |
++---+----+------+
+```
+
+The original row-number and column-name form is still supported:
+
+```text
 SELECT users CELL 2 salary
 ```
 
 Filtering only displays results; it does not change or delete the stored rows.
 
-### `DELETE` — remove rows
+### `DELETE` — remove rows, columns, or cell contents
 
-Delete by row number. Row numbers start at 1 and refer to the current displayed
-order:
+Delete a row by its 1-based position, or clear a cell by its spreadsheet
+address. Clearing a cell sets its value to `NULL` and keeps the table shape:
 
 ```text
 DELETE students ROW 2
+DELETE students CELL B2
 ```
 
-Or delete rows that match a column condition:
+Columns can be removed by letter or column name. The schema and values are
+removed for each selected column:
+
+```text
+DELETE students COLUMN B age
+```
+
+Or delete rows that match a condition or all supplied key/value pairs:
 
 ```text
 DELETE students WHERE age >= 21
+DELETE users KEY name:john id:1
 ```
+
+`KEY` compares each typed column value for equality and deletes rows matching
+all supplied pairs. Deleting a row removes it; deleting a cell clears it to
+`NULL`.
 
 Supported comparison operators are `=`, `!=`, `>`, `<`, `>=`, and `<=`. Put
 spaces around the operator.
@@ -250,7 +326,7 @@ first two rows, provided the database was loaded from the save file first.
 .
 ├── main.py        # Application entry point and default database startup
 ├── shell.py       # Reads command lines and dispatches commands
-├── commands.py    # Implements CREATE, INSERT, SELECT, DELETE, DROP, SAVE, LOAD, HELP
+├── commands.py    # Implements CREATE, INSERT, UPDATE, SELECT, DELETE, DROP, SAVE, LOAD, HELP
 ├── database.py    # Database and table collection behavior
 ├── table.py       # Table columns, row validation/access, selection, deletion, display
 ├── config.py      # Supported types, operators, help text, and default file path
@@ -285,7 +361,7 @@ This project is still evolving. Some useful areas to explore next are:
 - Improve boolean input parsing. Currently the `bool` type uses Python's
   built-in conversion, where any non-empty text (including `"False"`) converts
   to `True`.
-- Add more query features, such as updating rows or searching across tables.
+- Add more query features, such as conditional updates or searching across tables.
 - Validate malformed or incomplete database files more thoroughly.
 - Improve command syntax and error messages as the command set grows.
 - Add project documentation, packaging, and broader test coverage over time.
@@ -298,5 +374,6 @@ The project is intentionally being developed step by step as a way to learn.
 MiniDB is a work in progress. I am using it to practise building a program in
 small pieces, testing behavior, and learning how data can be represented and
 stored. See [the unit suffix learner notes](./notes/UNIT_SUFFIX_EXPLANATION.md)
-for a walkthrough of how display units stay separate from numeric values.
-Suggestions and constructive feedback are welcome.
+for a walkthrough of how display units stay separate from numeric values, and
+[the UPDATE learner note](./notes/UPDATE_EXPLANATION.md) for how typed updates
+and ranges work. Suggestions and constructive feedback are welcome.

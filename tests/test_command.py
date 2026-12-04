@@ -13,6 +13,7 @@ from commands import (
     cmd_load,
     cmd_save,
     cmd_select,
+    cmd_update,
 )
 from database import Database
 from errors import ColumnError, TableExistsError, TableNotFoundError
@@ -25,7 +26,10 @@ class TestCommands(unittest.TestCase):
     def test_command_registry_contains_all_commands(self):
         self.assertEqual(
             set(COMMANDS),
-            {"CREATE", "INSERT", "SELECT", "DELETE", "DROP", "HELP", "SAVE", "LOAD"}
+            {
+                "CREATE", "INSERT", "UPDATE", "SELECT",
+                "DELETE", "DROP", "HELP", "SAVE", "LOAD",
+            }
         )
 
     def test_cmd_create_creates_table(self):
@@ -109,7 +113,10 @@ class TestCommands(unittest.TestCase):
         with patch.object(table, "display") as display:
             cmd_select(self.db, ["payroll", "WHERE", "salary", ">", "3000"])
 
-        display.assert_called_once_with(rows=[[3500.0]])
+        display.assert_called_once_with(
+            rows=[[3500.0]],
+            row_numbers=[2],
+        )
 
     def test_cmd_insert_adds_multiple_comma_separated_rows(self):
         cmd_create(self.db, ["users", "name:str", "age:int", "id:int"])
@@ -164,6 +171,116 @@ class TestCommands(unittest.TestCase):
         with self.assertRaises(ColumnError):
             cmd_insert(self.db, ["users", "1"])
 
+    def test_cmd_update_cell_converts_value_to_column_type(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+
+        cmd_update(self.db, ["users", "CELL", "A1", "7"])
+
+        self.assertEqual(self.db.get_table("users").rows, [[7, "John"]])
+
+    def test_cmd_update_cell_accepts_null(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+
+        cmd_update(self.db, ["users", "CELL", "B1", "NULL"])
+
+        self.assertEqual(self.db.get_table("users").rows, [[1, None]])
+
+    def test_cmd_update_cell_accepts_row_and_column_name(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+
+        cmd_update(self.db, ["users", "CELL", "1", "name", "Mia"])
+
+        self.assertEqual(self.db.get_table("users").rows, [[1, "Mia"]])
+
+    def test_cmd_update_row_replaces_all_values(self):
+        cmd_create(self.db, ["users", "id:int", "name:str", "age:int"])
+        cmd_insert(self.db, ["users", "1", "John", "30"])
+
+        cmd_update(self.db, ["users", "ROW", "1", "2", "Mia", "31"])
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[2, "Mia", 31]],
+        )
+
+    def test_cmd_update_row_null_clears_the_entire_row(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+
+        cmd_update(self.db, ["users", "ROW", "1", "NULL"])
+
+        self.assertEqual(self.db.get_table("users").rows, [[None, None]])
+
+    def test_cmd_update_column_applies_one_typed_value_to_all_rows(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+        cmd_insert(self.db, ["users", "2", "Mia"])
+
+        cmd_update(self.db, ["users", "COLUMN", "B", "Guest"])
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[1, "Guest"], [2, "Guest"]],
+        )
+
+    def test_cmd_update_range_fills_rectangle(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+        cmd_insert(self.db, ["users", "2", "Mia"])
+
+        cmd_update(self.db, ["users", "RANGE", "A1:B2", "8"])
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[8, "8"], [8, "8"]],
+        )
+
+    def test_cmd_update_range_accepts_one_value_per_cell(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+        cmd_insert(self.db, ["users", "2", "Mia"])
+
+        cmd_update(
+            self.db,
+            ["users", "RANGE", "A1:B2", "3", "Ali", "4", "Sara"],
+        )
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[3, "Ali"], [4, "Sara"]],
+        )
+
+    def test_cmd_update_invalid_range_is_atomic(self):
+        cmd_create(self.db, ["users", "id:int", "age:float"])
+        cmd_insert(self.db, ["users", "1", "20.5"])
+
+        with self.assertRaises(ValueError):
+            cmd_update(self.db, ["users", "RANGE", "A1:B1", "7", "bad"])
+
+        self.assertEqual(self.db.get_table("users").rows, [[1, 20.5]])
+
+    def test_cmd_update_invalid_row_value_count_does_not_change_row(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+
+        with self.assertRaises(ValueError):
+            cmd_update(self.db, ["users", "ROW", "1", "2"])
+
+        self.assertEqual(self.db.get_table("users").rows, [[1, "John"]])
+
+    def test_cmd_update_invalid_row_conversion_is_atomic(self):
+        cmd_create(self.db, ["users", "id:int", "age:float"])
+        cmd_insert(self.db, ["users", "1", "20.5"])
+
+        with self.assertRaises(ValueError):
+            cmd_update(self.db, ["users", "ROW", "1", "2", "not-a-number"])
+
+        self.assertEqual(self.db.get_table("users").rows, [[1, 20.5]])
+
+
     def test_cmd_select_calls_table_display(self):
         cmd_create(self.db, ["users", "id:int"])
 
@@ -177,17 +294,17 @@ class TestCommands(unittest.TestCase):
     def test_cmd_select_where_displays_every_matching_full_row(self):
         cmd_create(self.db, ["users", "id:int", "name:str", "salary:int"])
         table = self.db.get_table("users")
-        table.insert([1, "John", 2500])
+        table.insert([1, "Mia", 2500])
         table.insert([2, "John", 3500])
-        table.insert([3, "Mia", 4200])
+        table.insert([3, "John", 4200])
 
         with patch.object(table, "display") as display:
             cmd_select(self.db, ["users", "WHERE", "name", "=", "John"])
 
         display.assert_called_once_with(rows=[
-            [1, "John", 2500],
             [2, "John", 3500],
-        ])
+            [3, "John", 4200],
+        ], row_numbers=[2, 3])
 
     def test_cmd_select_where_with_no_matches_displays_no_rows(self):
         cmd_create(self.db, ["users", "id:int", "name:str"])
@@ -211,6 +328,7 @@ class TestCommands(unittest.TestCase):
         display.assert_called_once_with(
             rows=[["John", 2500], ["Mia", 3500]],
             columns=["name", "salary"],
+            row_numbers=[1, 2],
         )
 
     def test_cmd_select_row_displays_requested_row(self):
@@ -222,7 +340,10 @@ class TestCommands(unittest.TestCase):
         with patch.object(table, "display") as display:
             cmd_select(self.db, ["users", "ROW", "2"])
 
-        display.assert_called_once_with(rows=[[2, "Mia"]])
+        display.assert_called_once_with(
+            rows=[[2, "Mia"]],
+            row_numbers=[2],
+        )
 
     def test_cmd_select_cell_displays_requested_value(self):
         cmd_create(self.db, ["users", "id:int", "name:str"])
@@ -236,6 +357,23 @@ class TestCommands(unittest.TestCase):
         display.assert_called_once_with(
             rows=[["Mia"]],
             columns=["name"],
+            row_numbers=[2],
+        )
+
+    def test_cmd_select_cell_accepts_spreadsheet_address(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        table = self.db.get_table("users")
+        table.insert([1, "John"])
+        table.insert([2, "Mia"])
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["users", "CELL", "B2"])
+
+        display.assert_called_once_with(
+            rows=[["Mia"]],
+            columns=["name"],
+            row_numbers=[2],
+            column_indices=[1],
         )
 
     def test_cmd_select_wrong_argument_count_raises(self):
@@ -265,6 +403,52 @@ class TestCommands(unittest.TestCase):
             self.db.get_table("users").rows,
             [[1, 20]]
         )
+
+    def test_cmd_delete_cell_sets_value_to_null(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+        cmd_insert(self.db, ["users", "2", "Mia"])
+
+        cmd_delete(self.db, ["users", "CELL", "B2"])
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[1, "John"], [2, None]],
+        )
+
+    def test_cmd_delete_multiple_columns(self):
+        cmd_create(self.db, ["users", "id:int", "name:str", "age:int"])
+        cmd_insert(self.db, ["users", "1", "John", "30"])
+
+        cmd_delete(self.db, ["users", "COLUMN", "A", "name"])
+
+        table = self.db.get_table("users")
+        self.assertEqual(table.columns, [("age", int)])
+        self.assertEqual(table.rows, [[30]])
+
+    def test_cmd_delete_key_matches_all_column_value_pairs(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_insert(self.db, ["users", "1", "John"])
+        cmd_insert(self.db, ["users", "2", "John"])
+        cmd_insert(self.db, ["users", "3", "Mia"])
+
+        cmd_delete(self.db, ["users", "KEY", "name:John", "id:2"])
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[1, "John"], [3, "Mia"]],
+        )
+
+    def test_cmd_delete_condition_skips_null_values(self):
+        cmd_create(self.db, ["users", "id:int"])
+        table = self.db.get_table("users")
+        table.insert([1])
+        table.insert([10])
+        table.delete_cell_by_address("A1")
+
+        cmd_delete(self.db, ["users", "WHERE", "id", ">", "2"])
+
+        self.assertEqual(table.rows, [[None]])
 
     def test_cmd_delete_invalid_usage_raises(self):
         cmd_create(self.db, ["users", "id:int"])

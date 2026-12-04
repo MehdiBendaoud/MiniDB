@@ -102,6 +102,23 @@ class TestShell(unittest.TestCase):
             [[1, "John", 2500], [2, "John", 3500], [3, "Mia", 4200]],
         )
 
+    def test_update_command_dispatches_through_shell(self):
+        with patch(
+            "builtins.input",
+            side_effect=[
+                "CREATE users id:int name:str",
+                'INSERT users 1 "John Doe"',
+                'UPDATE users CELL B1 "Mia Rose"',
+                "EXIT",
+            ],
+        ):
+            run_shell(self.db)
+
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[1, "Mia Rose"]],
+        )
+
     def test_command_error_is_printed(self):
         with patch("builtins.input", side_effect=["CREATE users", "EXIT"]):
             with patch("builtins.print") as printed:

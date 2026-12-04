@@ -43,6 +43,30 @@ HELP = {
         "notes": ["Values go in column order; separate rows with commas.",
                   "Use quotes around text that contains spaces."],
     },
+    "UPDATE": {
+        "info": "Update cells, rows, columns, or ranges",
+        "usage": [
+            "UPDATE <table> CELL <address> <value>",
+            "UPDATE <table> CELL <n> <column-name> <value>",
+            "UPDATE <table> ROW <n> <value1> [<value2> ...]",
+            "UPDATE <table> COLUMN <letter-or-name> <value>",
+            "UPDATE <table> RANGE <start-cell>:<end-cell> <value> [...]",
+        ],
+        "examples": [
+            "UPDATE users CELL B2 Mia",
+            "UPDATE users CELL 2 name Mia",
+            "UPDATE users ROW 2 2 Mia 31",
+            "UPDATE users ROW 2 NULL",
+            "UPDATE users COLUMN age 30",
+            "UPDATE users RANGE B2:C3 NULL",
+        ],
+        "notes": [
+            "Values are converted to their column types before they are stored.",
+            "Use NULL to clear cells; one NULL clears an entire row.",
+            "A single RANGE value fills the rectangle; otherwise provide one value per cell in row order.",
+            "CELL also accepts a row number and column name.",
+        ],
+    },
     "SELECT": {
         "info": "Display a table, selected columns, rows, or cells",
         "usage": [
@@ -50,6 +74,7 @@ HELP = {
             "SELECT <table> WHERE <column> [<column> ...]",
             "SELECT <table> WHERE <column> <op> <value>",
             "SELECT <table> ROW <n>",
+            "SELECT <table> CELL <address>",
             "SELECT <table> CELL <n> <column>",
         ],
         "examples": [
@@ -57,24 +82,42 @@ HELP = {
             "SELECT users WHERE name salary",
             "SELECT users WHERE salary > 3000",
             "SELECT users ROW 2",
+            "SELECT users CELL B2",
             "SELECT users CELL 2 salary",
         ],
         "notes": [
             "WHERE followed by column names displays those columns for every row.",
             "WHERE with an operator filters rows and displays all their columns.",
-            "Row numbers start at 1. CELL takes a row number and a column name.",
+            "Cell addresses use column letters and 1-based row numbers (for example, B2).",
+            "Displayed tables show column letters, column names, and row numbers.",
+            "CELL also accepts a row number and column name for compatibility.",
             "Operators: = != > < >= <=",
         ],
     },
     "DELETE": {
-        "info": "Delete rows by number or by condition",
-        "usage": ["DELETE <table> ROW <n>",
-                  "DELETE <table> WHERE <column> <op> <value>"],
-        "examples": ["DELETE students ROW 2",
-                     "DELETE students WHERE age > 20"],
-        "notes": ["Row numbers start at 1.",
-                  "Operators: = != > < >= <=",
-                  "Put spaces around the operator."],
+        "info": "Delete rows, columns, or cell contents",
+        "usage": [
+            "DELETE <table> ROW <n>",
+            "DELETE <table> CELL <address>",
+            "DELETE <table> CELL <n> <column-name>",
+            "DELETE <table> COLUMN <letter-or-name> [<letter-or-name> ...]",
+            "DELETE <table> WHERE <column> <op> <value>",
+            "DELETE <table> KEY <column>:<value> [<column>:<value> ...]",
+        ],
+        "examples": [
+            "DELETE students ROW 2",
+            "DELETE students CELL B2",
+            "DELETE students COLUMN B age",
+            "DELETE students WHERE age > 20",
+            "DELETE users KEY name:john id:1",
+        ],
+        "notes": [
+            "Deleting a row removes it; deleting a column removes it from the table.",
+            "Deleting a cell sets its value to NULL without removing its row or column.",
+            "KEY deletes rows matching every supplied column:value pair.",
+            "Operators: = != > < >= <=",
+            "Put spaces around the operator.",
+        ],
     },
     "DROP": {
         "info": "Delete a whole table (asks for confirmation)",
@@ -119,7 +162,9 @@ def build_condition(table, column, op, raw_value):
         if col_name == column:
             value = col_type(raw_value)
             compare = OPERATORS[op]
-            return lambda row: compare(row[column], value)
+            return lambda row: (
+                row[column] is not None and compare(row[column], value)
+            )
     raise ColumnError(f"Column '{column}' does not exist.")
 
 

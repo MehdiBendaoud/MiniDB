@@ -87,13 +87,97 @@ def cmd_insert(db, args):
         table.insert(row)
         print(f"--> row {row} inserted")
 
+def _convert_update_value(table, column_index, raw_value):
+    if raw_value.upper() == "NULL":
+        return None
+
+    column_name, column_type = table.columns[column_index]
+    try:
+        return column_type(raw_value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            f"Invalid value '{raw_value}' for column '{column_name}'; "
+            f"expected {column_type.__name__} or NULL."
+        ) from error
+
+
+def cmd_update(db, args):
+    usage = (
+        "Usage: UPDATE <table> CELL <address> <value> | "
+        "CELL <n> <column> <value> | ROW <n> <value> [...] | "
+        "COLUMN <letter-or-name> <value> | "
+        "RANGE <start>:<end> <value> [...]"
+    )
+    if len(args) < 3:
+        raise ValueError(usage)
+
+    table = db.get_table(args[0])
+    mode = args[1].upper()
+
+    if mode == "CELL" and len(args) == 4:
+        _, column_index = table.get_cell_coordinates(args[2])
+        value = _convert_update_value(table, column_index, args[3])
+        updated = table.update_cell_by_address(args[2], value)
+        print(f"{updated} cell(s) updated.")
+    elif mode == "CELL" and len(args) == 5:
+        row_number = int(args[2])
+        column_index = table.get_column_index(args[3])
+        value = _convert_update_value(table, column_index, args[4])
+        updated = table.update_cell(row_number, args[3], value)
+        print(f"{updated} cell(s) updated.")
+    elif mode == "ROW" and len(args) >= 4:
+        row_number = int(args[2])
+        raw_values = args[3:]
+        if len(raw_values) == 1 and raw_values[0].upper() == "NULL":
+            values = [None] * len(table.columns)
+        else:
+            if len(raw_values) != len(table.columns):
+                raise ValueError(
+                    f"Expected {len(table.columns)} row values, "
+                    f"got {len(raw_values)}."
+                )
+            values = [
+                _convert_update_value(table, column_index, raw_value)
+                for column_index, raw_value in enumerate(raw_values)
+            ]
+        updated = table.update_row(row_number, values)
+        print(f"{updated} cell(s) updated in row {row_number}.")
+    elif mode == "COLUMN" and len(args) == 4:
+        column_index = table.get_column_index(args[2])
+        value = _convert_update_value(table, column_index, args[3])
+        updated = table.update_column(args[2], value)
+        print(f"{updated} cell(s) updated in column '{args[2]}'.")
+    elif mode == "RANGE" and len(args) >= 4:
+        start_address, separator, end_address = args[2].partition(":")
+        if not separator or ":" in end_address:
+            raise ValueError("Range must use the form <start-cell>:<end-cell>.")
+        coordinates = table.get_range_coordinates(
+            start_address, end_address
+        )
+        raw_values = args[3:]
+        if len(raw_values) == 1:
+            raw_values *= len(coordinates)
+        elif len(raw_values) != len(coordinates):
+            raise ValueError(
+                f"Range has {len(coordinates)} cells; provide one value "
+                "to fill it or one value per cell."
+            )
+        values = [
+            _convert_update_value(table, column_index, raw_value)
+            for (_, column_index), raw_value in zip(coordinates, raw_values)
+        ]
+        updated = table.update_range(start_address, end_address, values)
+        print(f"{updated} cell(s) updated.")
+    else:
+        raise ValueError(usage)
 
 
 # table select command methode to convert row into real row to select table from database.
 def cmd_select(db, args):
     usage = (
         "Usage: SELECT <table> [WHERE <column> [<column> ...] | "
-        "WHERE <column> <op> <value> | ROW <n> | CELL <n> <column>]"
+        "WHERE <column> <op> <value> | ROW <n> | CELL <address> | "
+        "CELL <n> <column>]"
     )
     if not args:
         raise ValueError(usage)
@@ -105,21 +189,44 @@ def cmd_select(db, args):
 
     mode = args[1].upper()
     if mode == "ROW" and len(args) == 3:
-        row = table.get_row(int(args[2]))
-        table.display(rows=[row])
+        row_number = int(args[2])
+        row = table.get_row(row_number)
+        table.display(rows=[row], row_numbers=[row_number])
+    elif mode == "CELL" and len(args) == 3:
+        row_number, column_index = table.get_cell_coordinates(args[2])
+        value = table.get_row(row_number)[column_index]
+        column_name = table.columns[column_index][0]
+        table.display(
+            rows=[[value]],
+            columns=[column_name],
+            row_numbers=[row_number],
+            column_indices=[column_index],
+        )
     elif mode == "CELL" and len(args) == 4:
-        value = table.get_cell(int(args[2]), args[3])
-        table.display(rows=[[value]], columns=[args[3]])
+        row_number = int(args[2])
+        value = table.get_cell(row_number, args[3])
+        table.display(
+            rows=[[value]],
+            columns=[args[3]],
+            row_numbers=[row_number],
+        )
     elif mode == "WHERE":
         selection = args[2:]
         if len(selection) == 3 and selection[1] in OPERATORS:
             condition = build_condition(
                 table, selection[0], selection[1], selection[2]
             )
-            table.display(rows=table.select(condition=condition))
+            rows, row_numbers = table.select_with_row_numbers(
+                condition=condition
+            )
+            table.display(rows=rows, row_numbers=row_numbers)
         elif selection and not any(token in OPERATORS for token in selection):
-            rows = table.select(*selection)
-            table.display(rows=rows, columns=selection)
+            rows, row_numbers = table.select_with_row_numbers(*selection)
+            table.display(
+                rows=rows,
+                columns=selection,
+                row_numbers=row_numbers,
+            )
         else:
             raise ValueError(usage)
     else:
@@ -130,7 +237,11 @@ def cmd_select(db, args):
 
 # row delete command methode to convert (index/condition) input into real input to delete from table.
 def cmd_delete(db, args):
-    usage = "Usage: DELETE <table> ROW <n>  |  DELETE <table> WHERE <col> <op> <value>"
+    usage = (
+        "Usage: DELETE <table> ROW <n> | CELL <address> | "
+        "CELL <n> <column> | COLUMN <letter-or-name> [...] | "
+        "WHERE <column> <op> <value> | KEY <column>:<value> [...]"
+    )
     if len(args) < 2:
         raise ValueError(usage)
 
@@ -139,10 +250,35 @@ def cmd_delete(db, args):
 
     if mode == "ROW" and len(args) == 3:
         removed = table.delete(index = int(args[2]))
-        print(f"--> row {removed} deleted")
+        print(f"{removed} row(s) deleted")
+    elif mode == "CELL" and len(args) == 3:
+        table.delete_cell_by_address(args[2])
+        print(f"Cell {args[2].upper()} set to NULL.")
+    elif mode == "CELL" and len(args) == 4:
+        table.delete_cell(int(args[2]), args[3])
+        print(f"Cell at row {args[2]}, column '{args[3]}' set to NULL.")
+    elif mode == "COLUMN" and len(args) >= 3:
+        removed = table.delete_columns(*args[2:])
+        print(f"{removed} column(s) deleted")
     elif mode == "WHERE" and len(args) == 5:
         condition = build_condition(table, args[2], args[3], args[4])
         count = table.delete(condition)
+        print(f"{count} row(s) deleted")
+    elif mode == "KEY" and len(args) >= 3:
+        conditions = []
+        seen_columns = set()
+        for key in args[2:]:
+            column, separator, value = key.partition(":")
+            if not separator or not column or column in seen_columns:
+                raise ValueError(
+                    "KEY values must use unique column:value pairs."
+                )
+            seen_columns.add(column)
+            conditions.append(build_condition(table, column, "=", value))
+
+        count = table.delete(
+            condition=lambda row: all(condition(row) for condition in conditions)
+        )
         print(f"{count} row(s) deleted")
     else:
         raise ValueError(usage)
@@ -230,11 +366,13 @@ def cmd_help(db, args):
         raise ValueError("Usage: HELP [command]")
         
 
+
     
     
 COMMANDS = {
     "CREATE": cmd_create,
     "INSERT": cmd_insert,
+    "UPDATE": cmd_update,
     "SELECT": cmd_select,
     "DELETE": cmd_delete,
     "DROP"  : cmd_drop,

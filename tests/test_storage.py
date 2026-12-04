@@ -145,6 +145,20 @@ class TestSaveLoad(unittest.TestCase):
         self.assertEqual(loaded.get_table("payroll").units, {"salary": "$"})
         self.assertEqual(loaded.get_table("payroll").rows, [[3000.0]])
 
+    def test_save_and_load_preserve_updated_values_and_nulls(self):
+        from commands import cmd_update
+
+        cmd_update(self.db, ["students", "CELL", "B1", "NULL"])
+        cmd_update(self.db, ["students", "CELL", "A2", "3"])
+        save_database(self.db, self.path)
+
+        loaded = load_database(self.path)
+
+        self.assertEqual(
+            loaded.get_table("students").rows,
+            [[1, None], [3, "سارة"]],
+        )
+
     def test_load_missing_file_raises(self):
         with self.assertRaises(StorageError):
             load_database(os.path.join(self.tmp.name, "nope.json"))
