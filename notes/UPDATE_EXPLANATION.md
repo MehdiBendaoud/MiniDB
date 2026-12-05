@@ -88,8 +88,8 @@ python -m unittest discover -s tests -v
   implemented yet.
 - Because `NULL` means Python `None`, the literal text `NULL` is currently
   reserved and cannot be assigned through this command.
-- Boolean values still use Python's existing `bool(text)` conversion; for
-  example, any non-empty text converts to `True`.
+- Boolean values accept `true`, `false`, `1`, or `0`, ignoring case.
+- Float values must be finite; `NaN` and infinity are rejected.
 
-Possible exercises are to add conditional updates, define an explicit
-`TRUE`/`FALSE` parser, or allow assignments to multiple selected columns.
+Possible exercises are to add conditional updates or allow assignments to
+multiple selected columns.

@@ -17,7 +17,7 @@ descending. You can identify a column by its name or its spreadsheet letter.
 
 Each column is sorted according to its stored value:
 
-- Text is ordered alphabetically without case sensitivity.
+- Text is ordered alphabetically without case or accent sensitivity.
 - Integers and floats are ordered numerically, not as text.
 - Boolean values sort from `False` to `True` in ascending order.
 - `NULL` values appear after non-`NULL` values in either direction.

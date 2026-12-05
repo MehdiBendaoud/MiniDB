@@ -1,6 +1,20 @@
 from errors import TypeMismatchError, TableExistsError, TableNotFoundError, ColumnError
-from config import TYPES, build_condition, HELP, DEFAULT_PATH, OPERATORS
+from config import (
+    TYPES,
+    build_condition,
+    convert_value,
+    HELP,
+    DEFAULT_PATH,
+    OPERATORS,
+)
 from storage import save_database, load_database
+
+
+_INSERT_ROW_SEPARATOR = object()
+
+
+class _LiteralInsertValue(str):
+    pass
 
 
 
@@ -60,7 +74,9 @@ def cmd_insert(db, args):
     table = db.get_table(args[0])
     raw_rows = [[]]
     for value in args[1:]:
-        if value == ",":
+        if isinstance(value, _LiteralInsertValue):
+            raw_rows[-1].append(str(value))
+        elif value is _INSERT_ROW_SEPARATOR or value == ",":
             if not raw_rows[-1]:
                 raise ValueError("INSERT rows cannot be empty.")
             raw_rows.append([])
@@ -79,7 +95,7 @@ def cmd_insert(db, args):
                 f"Expected {len(table.columns)} values, got {len(raw_row)}"
             )
         rows.append([
-            col_type(value)
+            convert_value(value, col_type)
             for (_, col_type), value in zip(table.columns, raw_row)
         ])
 
@@ -93,7 +109,7 @@ def _convert_update_value(table, column_index, raw_value):
 
     column_name, column_type = table.columns[column_index]
     try:
-        return column_type(raw_value)
+        return convert_value(raw_value, column_type)
     except (TypeError, ValueError) as error:
         raise ValueError(
             f"Invalid value '{raw_value}' for column '{column_name}'; "

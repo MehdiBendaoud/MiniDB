@@ -43,9 +43,21 @@ class Database:
         
     @classmethod
     def from_dict(cls, data):
-        db = cls(data["name"])
-        for name, table_data in data["tables"].items():
-            db.tables[name] = Table.from_dict(name, table_data)
+        if not isinstance(data, dict):
+            raise ValueError("Database data must be an object.")
+
+        name = data.get("name")
+        if not isinstance(name, str) or not name:
+            raise ValueError("Database name must be non-empty text.")
+        tables = data.get("tables")
+        if not isinstance(tables, dict):
+            raise ValueError("Database tables must be an object.")
+
+        db = cls(name)
+        for table_name, table_data in tables.items():
+            if not isinstance(table_name, str) or not table_name:
+                raise ValueError("Table names must be non-empty text.")
+            db.tables[table_name] = Table.from_dict(table_name, table_data)
         return db
             
         

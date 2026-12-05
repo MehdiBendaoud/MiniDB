@@ -34,6 +34,23 @@ class TestTable(unittest.TestCase):
     def test_insert_wrong_numbre_of_values(self):
         with self.assertRaises(ColumnError):
             self.table.insert([1, "Alice"])
+
+    def test_initialization_rejects_duplicate_column_names(self):
+        with self.assertRaisesRegex(ColumnError, "unique"):
+            Table("users", [("name", str), ("name", int)])
+
+    def test_insert_rejects_non_finite_float_values(self):
+        table = Table("measurements", [("value", float)])
+
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    table.insert([value])
+
+        table.insert([1.0])
+        with self.assertRaisesRegex(ValueError, "finite"):
+            table.update_cell(1, "value", float("nan"))
+        self.assertEqual(table.rows, [[1.0]])
             
 
 class TestSelectAndAccess(unittest.TestCase):

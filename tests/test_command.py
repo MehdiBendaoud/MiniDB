@@ -79,6 +79,12 @@ class TestCommands(unittest.TestCase):
         with self.assertRaises(TableExistsError):
             cmd_create(self.db, ["users", "name:str"])
 
+    def test_cmd_create_rejects_duplicate_column_names(self):
+        with self.assertRaisesRegex(ColumnError, "unique"):
+            cmd_create(self.db, ["users", "name:str", "name:int"])
+
+        self.assertFalse(self.db.table_exist("users"))
+
     def test_cmd_insert_converts_values_and_adds_row(self):
         cmd_create(self.db, ["users", "id:int", "name:str", "score:float"])
 
@@ -88,6 +94,60 @@ class TestCommands(unittest.TestCase):
             self.db.get_table("users").rows,
             [[1, "Alice", 9.5]]
         )
+
+    def test_cmd_insert_parses_boolean_values_explicitly(self):
+        cmd_create(self.db, ["flags", "enabled:bool"])
+
+        cmd_insert(self.db, ["flags", "False", ",", "1"])
+
+        self.assertEqual(
+            self.db.get_table("flags").rows,
+            [[False], [True]],
+        )
+
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            cmd_insert(self.db, ["flags", "no"])
+
+        self.assertEqual(
+            self.db.get_table("flags").rows,
+            [[False], [True]],
+        )
+
+    def test_cmd_insert_rejects_non_finite_float_values(self):
+        cmd_create(self.db, ["measurements", "value:float"])
+
+        for raw_value in ("nan", "inf", "-Infinity"):
+            with self.subTest(raw_value=raw_value):
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    cmd_insert(self.db, ["measurements", raw_value])
+
+        self.assertEqual(self.db.get_table("measurements").rows, [])
+
+    def test_update_and_where_share_boolean_and_finite_float_conversion(self):
+        cmd_create(self.db, ["flags", "enabled:bool", "score:float"])
+        table = self.db.get_table("flags")
+        table.insert([False, 1.5])
+        table.insert([True, 2.5])
+
+        cmd_update(self.db, ["flags", "CELL", "2", "enabled", "0"])
+        self.assertEqual(table.rows, [[False, 1.5], [False, 2.5]])
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["flags", "WHERE", "enabled", "=", "false"])
+
+        display.assert_called_once_with(
+            rows=[[False, 1.5], [False, 2.5]],
+            row_numbers=[1, 2],
+        )
+
+        with self.assertRaises(ValueError):
+            cmd_update(self.db, ["flags", "CELL", "1", "enabled", "maybe"])
+        with self.assertRaises(ValueError):
+            cmd_update(self.db, ["flags", "CELL", "1", "score", "nan"])
+        with self.assertRaisesRegex(ValueError, "finite"):
+            cmd_select(self.db, ["flags", "WHERE", "score", "=", "inf"])
+
+        self.assertEqual(table.rows, [[False, 1.5], [False, 2.5]])
 
     def test_unit_suffix_is_displayed_but_not_added_to_stored_value(self):
         cmd_create(self.db, ["payroll", "salary($):float", "bonus(%):int"])
@@ -494,6 +554,20 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(
             table.rows,
             [["alice", 30], ["Alice", 28], ["zoe", 25]],
+        )
+
+    def test_cmd_sort_orders_accented_text_with_its_base_letter(self):
+        cmd_create(self.db, ["names", "name:str"])
+        table = self.db.get_table("names")
+        for name in ("Zoe", "Émile", "Adam", "zed"):
+            table.insert([name])
+
+        with patch("builtins.print"):
+            cmd_sort(self.db, ["names", "name"])
+
+        self.assertEqual(
+            table.rows,
+            [["Adam"], ["Émile"], ["zed"], ["Zoe"]],
         )
 
     def test_cmd_sort_rejects_invalid_direction_without_mutating_rows(self):

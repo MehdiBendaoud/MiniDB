@@ -70,9 +70,13 @@ Supported column types:
 | `float` | Decimal number |
 | `bool` | Boolean |
 
-Table names must be unique within the database. Creating a table that already
-exists reports an error. Units can only be used with `int` and `float` columns.
-They are formatting metadata, not part of the column name or stored value.
+Table and column names must be unique within their database or table. Creating
+a table or column with a duplicate name reports an error. Units can only be
+used with `int` and `float` columns. They are formatting metadata, not part of
+the column name or stored value.
+Boolean values entered through `INSERT`, `UPDATE`, or `WHERE` accept
+`true`/`false` and `1`/`0`, ignoring case. Float values must be finite; `NaN`
+and infinity are rejected.
 
 ### `INSERT` — add rows
 
@@ -93,6 +97,7 @@ Quoted text can contain spaces or commas:
 ```text
 INSERT students 4 "Mohamed Amine" 21
 INSERT students 5 "Smith, Alex" 23
+INSERT punctuation ","
 ```
 
 MiniDB checks the value count and converts each value to its column's type
@@ -180,7 +185,7 @@ SELECT users WHERE salary > 3000
 
 Sort the displayed rows by any column. `ASC` (ascending) is the default;
 `DESC` sorts in reverse order. Numeric columns sort by numeric value, text
-columns alphabetically without case sensitivity, and `NULL` values appear
+columns alphabetically ignoring case and accents, and `NULL` values appear
 last. Sorting changes only the display order: it does not rearrange stored
 rows, and displayed row numbers continue to refer to their original positions.
 
@@ -234,7 +239,7 @@ SORT payroll salary DESC
 SORT students name
 ```
 
-Text sorts alphabetically without case sensitivity, numbers sort numerically,
+Text sorts alphabetically ignoring case and accents, numbers sort numerically,
 and `NULL` values stay last in either direction. After sorting, row numbers
 refer to the new positions, which affects commands such as `SELECT ... ROW`,
 `UPDATE`, and `DELETE`. The changed order remains in memory until changed
@@ -312,7 +317,8 @@ LOAD backup
 Loading asks for confirmation because it replaces the database currently in
 memory. Any unsaved changes in memory are lost if you confirm. A named file such
 as `backup.json` is not loaded automatically at startup; use `LOAD backup` to
-open it.
+open it. MiniDB validates the database structure, row lengths, and column value
+types. Invalid files are rejected with an error instead of being loaded.
 
 ### `HELP` — see command help
 
@@ -388,11 +394,7 @@ JSON serialization, save/load, and error cases.
 This project is still evolving. Some useful areas to explore next are:
 
 - Allow selected columns and row filters to be combined in one `SELECT`.
-- Improve boolean input parsing. Currently the `bool` type uses Python's
-  built-in conversion, where any non-empty text (including `"False"`) converts
-  to `True`.
 - Add more query features, such as conditional updates or searching across tables.
-- Validate malformed or incomplete database files more thoroughly.
 - Improve command syntax and error messages as the command set grows.
 - Add project documentation, packaging, and broader test coverage over time.
 

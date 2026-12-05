@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from table import Table
 from database import Database
 
@@ -122,6 +123,20 @@ class TestSaveLoad(unittest.TestCase):
         self.assertEqual(loaded.tables["students"].columns,
                          self.db.tables["students"].columns)
 
+    def test_save_load_preserves_sorted_row_order(self):
+        from commands import cmd_sort
+
+        with patch("builtins.print"):
+            cmd_sort(self.db, ["students", "id", "DESC"])
+        save_database(self.db, self.path)
+
+        loaded = load_database(self.path)
+
+        self.assertEqual(
+            loaded.tables["students"].rows,
+            [[2, "سارة"], [1, "Ali"]],
+        )
+
     def test_saving_after_reopening_keeps_previous_rows(self):
         save_database(self.db, self.path)
         reopened = load_database(self.path)
@@ -176,9 +191,82 @@ class TestSaveLoad(unittest.TestCase):
         with self.assertRaises(StorageError):
             load_database(self.path)
 
+    def test_load_rejects_malformed_database_and_table_shapes(self):
+        invalid_data = [
+            {"name": "x", "tables": []},
+            {
+                "name": "x",
+                "tables": {
+                    "t": {"columns": [["age", "int"]], "rows": [["abc"]]}
+                },
+            },
+            {
+                "name": "x",
+                "tables": {
+                    "t": {"columns": [["age", "int"]], "rows": [[1, 2]]}
+                },
+            },
+            {
+                "name": "x",
+                "tables": {
+                    "t": {
+                        "columns": [["age", "int"]],
+                        "rows": "not-a-list",
+                    }
+                },
+            },
+            {
+                "name": "x",
+                "tables": {
+                    "t": {
+                        "columns": [["age", "int"], ["age", "int"]],
+                        "rows": [[1, 2]],
+                    }
+                },
+            },
+        ]
+
+        for data in invalid_data:
+            with self.subTest(data=data):
+                with open(self.path, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+
+                with self.assertRaises(StorageError):
+                    load_database(self.path)
+
+    def test_load_rejects_non_finite_float_values(self):
+        bad = {
+            "name": "x",
+            "tables": {
+                "measurements": {
+                    "columns": [["value", "float"]],
+                    "rows": [[float("nan")]],
+                }
+            },
+        }
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(bad, f)
+
+        with self.assertRaises(StorageError):
+            load_database(self.path)
+
     def test_no_temp_file_left_behind(self):
         save_database(self.db, self.path)
         self.assertFalse(os.path.exists(self.path + ".tmp"))
+
+    def test_failed_replace_removes_temporary_file(self):
+        from unittest.mock import patch
+
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write("original")
+
+        with patch("storage.os.replace", side_effect=OSError("replace failed")):
+            with self.assertRaises(StorageError):
+                save_database(self.db, self.path)
+
+        self.assertFalse(os.path.exists(self.path + ".tmp"))
+        with open(self.path, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read(), "original")
         
 
     def test_cmd_save_creates_loadable_file(self):

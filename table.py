@@ -1,4 +1,6 @@
+import math
 import re
+import unicodedata
 
 from errors import ColumnError, TypeMismatchError
 from config import TYPE_NAMES, TYPES
@@ -7,6 +9,9 @@ from config import TYPE_NAMES, TYPES
 class Table:
     def __init__(self, name, columns, units=None):
         self.name = name
+        column_names = [column_name for column_name, _ in columns]
+        if len(set(column_names)) != len(column_names):
+            raise ColumnError("Column names must be unique.")
         self.columns = columns
         if units is not None and not isinstance(units, dict):
             raise TypeError("Column units must be a dictionary.")
@@ -34,6 +39,10 @@ class Table:
         for i, value in enumerate(row):
             if not isinstance(value, self.columns[i][1]):
                 raise TypeMismatchError(f"Expected type {self.columns[i][1].__name__} for column '{self.columns[i][0]}', got {type(value).__name__}.")
+            if self.columns[i][1] is float and not math.isfinite(value):
+                raise ValueError(
+                    f"Column '{self.columns[i][0]}' must contain finite values."
+                )
         self.rows.append(row)
         
         
@@ -81,7 +90,14 @@ class Table:
 
         def sort_key(indexed_row):
             value = indexed_row[1][column_index]
-            return value.casefold() if isinstance(value, str) else value
+            if isinstance(value, str):
+                normalized = unicodedata.normalize("NFD", value.casefold())
+                return "".join(
+                    character
+                    for character in normalized
+                    if not unicodedata.combining(character)
+                )
+            return value
 
         sorted_rows = sorted(
             non_null_rows, key=sort_key, reverse=descending
@@ -297,6 +313,15 @@ class Table:
                 f"'{self.columns[column_index][0]}', got "
                 f"{type(value).__name__}."
             )
+        if (
+            value is not None
+            and self.columns[column_index][1] is float
+            and not math.isfinite(value)
+        ):
+            raise ValueError(
+                f"Column '{self.columns[column_index][0]}' must contain "
+                "finite values."
+            )
     
     
    
@@ -426,8 +451,51 @@ class Table:
         
     @classmethod
     def from_dict(cls, name, data):
-        columns = [(col_name, TYPES[type_name]) for col_name, type_name in data["columns"]]
+        if not isinstance(data, dict):
+            raise ValueError("Table data must be an object.")
+
+        columns_data = data.get("columns")
+        if not isinstance(columns_data, list) or not columns_data:
+            raise ValueError("Table columns must be a non-empty list.")
+
+        columns = []
+        for column_data in columns_data:
+            if not isinstance(column_data, list) or len(column_data) != 2:
+                raise ValueError("Each column must contain a name and type.")
+            col_name, type_name = column_data
+            if not isinstance(col_name, str) or not col_name:
+                raise ValueError("Column names must be non-empty text.")
+            if not isinstance(type_name, str) or type_name not in TYPES:
+                raise ValueError(f"Unknown column type: {type_name!r}.")
+            columns.append((col_name, TYPES[type_name]))
+        if len({column_name for column_name, _ in columns}) != len(columns):
+            raise ValueError("Column names must be unique.")
+
         table = cls(name, columns, data.get("units"))
-        table.rows = data["rows"]
+        rows = data.get("rows")
+        if not isinstance(rows, list):
+            raise ValueError("Table rows must be a list.")
+
+        for row_number, row in enumerate(rows, start=1):
+            if not isinstance(row, list) or len(row) != len(columns):
+                raise ValueError(
+                    f"Row {row_number} must contain exactly "
+                    f"{len(columns)} values."
+                )
+            for (column_name, column_type), value in zip(columns, row):
+                if value is None:
+                    continue
+                if type(value) is not column_type:
+                    raise ValueError(
+                        f"Invalid value in row {row_number}, column "
+                        f"'{column_name}': expected {column_type.__name__} "
+                        f"or NULL."
+                    )
+                if column_type is float and not math.isfinite(value):
+                    raise ValueError(
+                        f"Invalid non-finite value in row {row_number}, "
+                        f"column '{column_name}'."
+                    )
+        table.rows = [list(row) for row in rows]
         return table
         

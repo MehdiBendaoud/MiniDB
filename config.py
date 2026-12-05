@@ -1,3 +1,4 @@
+import math
 import operator
 from errors import ColumnError
 import os
@@ -32,6 +33,8 @@ HELP = {
         "notes": [
             f"Available types: {', '.join(TYPES)}",
             "Units are display-only and can be added to int or float columns.",
+            "Boolean values accept true, false, 1, or 0, ignoring case.",
+            "Float values must be finite; NaN and infinity are rejected.",
         ],
     },
     "INSERT": {
@@ -62,6 +65,8 @@ HELP = {
         ],
         "notes": [
             "Values are converted to their column types before they are stored.",
+            "Boolean values accept true, false, 1, or 0, ignoring case.",
+            "Float values must be finite; NaN and infinity are rejected.",
             "Use NULL to clear cells; one NULL clears an entire row.",
             "A single RANGE value fills the rectangle; otherwise provide one value per cell in row order.",
             "CELL also accepts a row number and column name.",
@@ -91,7 +96,7 @@ HELP = {
             "WHERE followed by column names displays those columns for every row.",
             "WHERE with an operator filters rows and displays all their columns.",
             "ORDER BY sorts displayed rows by column; ASC is the default and DESC reverses the order.",
-            "Text sorts alphabetically without case sensitivity; NULL values appear last.",
+            "Text sorts alphabetically without case or accent sensitivity; NULL values appear last.",
             "Sorting only changes display order; row numbers still refer to the original table positions.",
             "Cell addresses use column letters and 1-based row numbers (for example, B2).",
             "Displayed tables show column letters, column names, and row numbers.",
@@ -108,7 +113,8 @@ HELP = {
             "SORT students name ASC",
         ],
         "notes": [
-            "ASC is the default; text sorts alphabetically without case sensitivity.",
+            "ASC is the default; text sorts alphabetically ignoring case and accents.",
+            "Accented text sorts with its unaccented base letter.",
             "Numeric values sort numerically and NULL values appear last.",
             "This changes the table's row order in memory; use SAVE to keep it in a database file.",
             "Column can be identified by its name or spreadsheet letter.",
@@ -173,14 +179,31 @@ HELP = {
 }
 
 
-# condition building methode to convert shell input condition into real condition to use as a command.
+def convert_value(raw_value, column_type):
+    if column_type is bool:
+        if isinstance(raw_value, bool):
+            return raw_value
+        value = str(raw_value).strip().casefold()
+        if value in ("true", "1"):
+            return True
+        if value in ("false", "0"):
+            return False
+        raise ValueError("Expected true, false, 1, or 0 for a boolean value.")
+
+    value = column_type(raw_value)
+    if column_type is float and not math.isfinite(value):
+        raise ValueError("Float values must be finite.")
+    return value
+
+
+# Build a typed condition from the values supplied to WHERE.
 def build_condition(table, column, op, raw_value):
     if op not in OPERATORS:
         raise ValueError(f"Unknown operator '{op}'")
     
     for col_name, col_type in table.columns:
         if col_name == column:
-            value = col_type(raw_value)
+            value = convert_value(raw_value, col_type)
             compare = OPERATORS[op]
             return lambda row: (
                 row[column] is not None and compare(row[column], value)

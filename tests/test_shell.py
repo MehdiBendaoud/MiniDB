@@ -13,6 +13,15 @@ class TestShell(unittest.TestCase):
         with patch("builtins.input", side_effect=["EXIT"]):
             run_shell(self.db)
 
+    def test_end_of_input_and_keyboard_interrupt_exit_cleanly(self):
+        for interruption in (EOFError, KeyboardInterrupt):
+            with self.subTest(interruption=interruption):
+                with patch("builtins.input", side_effect=interruption):
+                    with patch("builtins.print") as printed:
+                        run_shell(self.db)
+
+                printed.assert_called_once_with()
+
     def test_empty_input_is_ignored(self):
         with patch("builtins.input", side_effect=["", "EXIT"]):
             with patch("builtins.print") as printed:
@@ -73,6 +82,22 @@ class TestShell(unittest.TestCase):
         self.assertEqual(
             self.db.get_table("users").rows,
             [["John, Doe", 25, 1001], ["Mia", 22, 1002]],
+        )
+
+    def test_insert_command_accepts_a_lone_comma_as_a_value(self):
+        with patch(
+            "builtins.input",
+            side_effect=[
+                "CREATE punctuation value:str",
+                'INSERT punctuation ","',
+                "EXIT",
+            ],
+        ):
+            run_shell(self.db)
+
+        self.assertEqual(
+            self.db.get_table("punctuation").rows,
+            [[","]],
         )
 
     def test_select_command_displays_all_rows_matching_condition(self):
