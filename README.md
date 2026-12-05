@@ -11,6 +11,7 @@ inspect rows, delete data, and save or load a database using a JSON file.
 ## What it can do
 
 - Create databases and tables with named, typed columns.
+- Add columns to existing tables.
 - Store multiple rows in each table.
 - Insert one row or several comma-separated rows in one command.
 - Update a cell, row, column, or rectangular cell range.
@@ -77,6 +78,19 @@ the column name or stored value.
 Boolean values entered through `INSERT`, `UPDATE`, or `WHERE` accept
 `true`/`false` and `1`/`0`, ignoring case. Float values must be finite; `NaN`
 and infinity are rejected.
+
+### `ALTER` — add a column to a table
+
+Add a new typed column after creating a table:
+
+```text
+ALTER students ADD COLUMN email:str
+ALTER payroll ADD COLUMN bonus(%):int
+```
+
+Existing rows receive `NULL` in the new column. Use `UPDATE` to fill those
+values. New `INSERT` commands must include a value for every column. Unit
+suffixes follow the same rules as in `CREATE`.
 
 ### `INSERT` — add rows
 
@@ -363,7 +377,7 @@ first two rows, provided the database was loaded from the save file first.
 .
 ├── main.py        # Application entry point and default database startup
 ├── shell.py       # Reads command lines and dispatches commands
-├── commands.py    # Implements CREATE, INSERT, UPDATE, SELECT, SORT, DELETE, DROP, SAVE, LOAD, HELP
+├── commands.py    # Implements CREATE, ALTER, INSERT, UPDATE, SELECT, SORT, DELETE, DROP, SAVE, LOAD, HELP
 ├── database.py    # Database and table collection behavior
 ├── table.py       # Table columns, row validation/access, selection, deletion, display
 ├── config.py      # Supported types, operators, help text, and default file path

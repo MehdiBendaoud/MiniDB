@@ -32,36 +32,52 @@ def cmd_create(db, args):
     name = args[0]
 
     for arg in args[1:]:
-        column_spec, separator, type_name = arg.partition(":")
-        if not separator or ":" in type_name or not column_spec:
-            raise ValueError(f"Invalid column definition: {arg}")
-        if type_name not in TYPES:
-            raise ValueError(f"Unknown type: {type_name}")
-
-        unit = None
-        if "(" in column_spec or ")" in column_spec:
-            if (
-                column_spec.count("(") != 1
-                or column_spec.count(")") != 1
-                or not column_spec.endswith(")")
-            ):
-                raise ValueError(f"Invalid column definition: {arg}")
-            data_name, unit = column_spec[:-1].split("(", 1)
-            if not data_name or not unit:
-                raise ValueError(f"Invalid column definition: {arg}")
-        else:
-            data_name = column_spec
-
+        data_name, column_type, unit = _parse_column_definition(arg)
         if unit is not None:
-            if TYPES[type_name] not in (int, float):
-                raise ValueError(
-                    f"Column '{data_name}' must use int or float to have a unit."
-                )
             units[data_name] = unit
-
-        columns.append((data_name, TYPES[type_name]))
+        columns.append((data_name, column_type))
     db.create_table(name, columns, units)
     print(f"--> table {name} created.")
+
+
+def _parse_column_definition(arg):
+    column_spec, separator, type_name = arg.partition(":")
+    if not separator or ":" in type_name or not column_spec:
+        raise ValueError(f"Invalid column definition: {arg}")
+    if type_name not in TYPES:
+        raise ValueError(f"Unknown type: {type_name}")
+
+    unit = None
+    if "(" in column_spec or ")" in column_spec:
+        if (
+            column_spec.count("(") != 1
+            or column_spec.count(")") != 1
+            or not column_spec.endswith(")")
+        ):
+            raise ValueError(f"Invalid column definition: {arg}")
+        data_name, unit = column_spec[:-1].split("(", 1)
+        if not data_name or not unit:
+            raise ValueError(f"Invalid column definition: {arg}")
+    else:
+        data_name = column_spec
+
+    column_type = TYPES[type_name]
+    if unit is not None and column_type not in (int, float):
+        raise ValueError(
+            f"Column '{data_name}' must use int or float to have a unit."
+        )
+    return data_name, column_type, unit
+
+
+def cmd_alter(db, args):
+    usage = "Usage: ALTER <table> ADD COLUMN <column[(unit)]:type>"
+    if len(args) != 4 or args[1].upper() != "ADD" or args[2].upper() != "COLUMN":
+        raise ValueError(usage)
+
+    column_name, column_type, unit = _parse_column_definition(args[3])
+    table = db.get_table(args[0])
+    table.add_column(column_name, column_type, unit)
+    print(f"--> column '{column_name}' added to table '{table.name}'.")
 
 
     
@@ -413,6 +429,7 @@ def cmd_help(db, args):
     
 COMMANDS = {
     "CREATE": cmd_create,
+    "ALTER": cmd_alter,
     "INSERT": cmd_insert,
     "UPDATE": cmd_update,
     "SELECT": cmd_select,

@@ -51,6 +51,25 @@ class TestTable(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "finite"):
             table.update_cell(1, "value", float("nan"))
         self.assertEqual(table.rows, [[1.0]])
+
+    def test_add_column_appends_null_values_to_existing_rows(self):
+        self.table.insert([1, "Alice", 25])
+        self.table.add_column("email", str)
+
+        self.assertEqual(
+            self.table.columns,
+            [("id", int), ("name", str), ("age", int), ("email", str)],
+        )
+        self.assertEqual(self.table.rows, [[1, "Alice", 25, None]])
+
+    def test_add_column_rejects_duplicate_name_without_changing_table(self):
+        self.table.insert([1, "Alice", 25])
+
+        with self.assertRaisesRegex(ColumnError, "already exists"):
+            self.table.add_column("name", int)
+
+        self.assertEqual(len(self.table.columns), 3)
+        self.assertEqual(self.table.rows, [[1, "Alice", 25]])
             
 
 class TestSelectAndAccess(unittest.TestCase):

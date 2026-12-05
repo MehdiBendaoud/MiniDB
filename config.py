@@ -37,6 +37,19 @@ HELP = {
             "Float values must be finite; NaN and infinity are rejected.",
         ],
     },
+    "ALTER": {
+        "info": "Add a column to an existing table",
+        "usage": ["ALTER <table> ADD COLUMN <column[(unit)]:type>"],
+        "examples": [
+            "ALTER students ADD COLUMN email:str",
+            "ALTER payroll ADD COLUMN bonus(%):int",
+        ],
+        "notes": [
+            "Existing rows receive NULL in the new column.",
+            "Use UPDATE to fill the new column in existing rows.",
+            "Column definitions use the same types and unit rules as CREATE.",
+        ],
+    },
     "INSERT": {
         "info": "Add one or more rows to a table",
         "usage": ["INSERT <table> <value1> <value2> ... [, <value1> <value2> ...]"],

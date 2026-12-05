@@ -137,6 +137,25 @@ class TestSaveLoad(unittest.TestCase):
             [[2, "سارة"], [1, "Ali"]],
         )
 
+    def test_save_load_preserves_added_column_and_values(self):
+        from commands import cmd_alter, cmd_update
+
+        with patch("builtins.print"):
+            cmd_alter(self.db, ["students", "ADD", "COLUMN", "email:str"])
+        cmd_update(self.db, ["students", "CELL", "1", "email", "ali@example.com"])
+        save_database(self.db, self.path)
+
+        loaded = load_database(self.path)
+
+        self.assertEqual(
+            loaded.tables["students"].columns,
+            [("id", int), ("name", str), ("email", str)],
+        )
+        self.assertEqual(
+            loaded.tables["students"].rows,
+            [[1, "Ali", "ali@example.com"], [2, "سارة", None]],
+        )
+
     def test_saving_after_reopening_keeps_previous_rows(self):
         save_database(self.db, self.path)
         reopened = load_database(self.path)

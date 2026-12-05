@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from commands import (
     COMMANDS,
+    cmd_alter,
     cmd_create,
     cmd_delete,
     cmd_drop,
@@ -28,7 +29,7 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(
             set(COMMANDS),
             {
-                "CREATE", "INSERT", "UPDATE", "SELECT",
+                "CREATE", "ALTER", "INSERT", "UPDATE", "SELECT",
                 "SORT", "DELETE", "DROP", "HELP", "SAVE", "LOAD",
             }
         )
@@ -84,6 +85,51 @@ class TestCommands(unittest.TestCase):
             cmd_create(self.db, ["users", "name:str", "name:int"])
 
         self.assertFalse(self.db.table_exist("users"))
+
+    def test_cmd_alter_adds_column_and_initializes_existing_rows_to_null(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        table = self.db.get_table("users")
+        table.insert([1, "Ali"])
+        table.insert([2, "Sara"])
+
+        with patch("builtins.print"):
+            cmd_alter(self.db, ["users", "ADD", "COLUMN", "email:str"])
+
+        self.assertEqual(
+            table.columns,
+            [("id", int), ("name", str), ("email", str)],
+        )
+        self.assertEqual(
+            table.rows,
+            [[1, "Ali", None], [2, "Sara", None]],
+        )
+
+        cmd_update(self.db, ["users", "CELL", "1", "email", "ali@example.com"])
+        table.insert([3, "John", "john@example.com"])
+        self.assertEqual(
+            table.rows,
+            [
+                [1, "Ali", "ali@example.com"],
+                [2, "Sara", None],
+                [3, "John", "john@example.com"],
+            ],
+        )
+
+    def test_cmd_alter_supports_numeric_units_and_rejects_duplicates(self):
+        cmd_create(self.db, ["payroll", "name:str"])
+
+        with patch("builtins.print"):
+            cmd_alter(self.db, ["payroll", "ADD", "COLUMN", "bonus(%):int"])
+
+        table = self.db.get_table("payroll")
+        self.assertEqual(table.columns, [("name", str), ("bonus", int)])
+        self.assertEqual(table.units, {"bonus": "%"})
+
+        with self.assertRaises(ColumnError):
+            cmd_alter(self.db, ["payroll", "ADD", "COLUMN", "bonus:int"])
+
+        with self.assertRaisesRegex(ValueError, "Usage: ALTER"):
+            cmd_alter(self.db, ["payroll", "COLUMN", "bonus:int"])
 
     def test_cmd_insert_converts_values_and_adds_row(self):
         cmd_create(self.db, ["users", "id:int", "name:str", "score:float"])

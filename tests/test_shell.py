@@ -46,6 +46,22 @@ class TestShell(unittest.TestCase):
         table = self.db.get_table("users")
         self.assertEqual(table.columns, [("id", int), ("name", str)])
 
+    def test_alter_command_adds_a_column_through_shell(self):
+        with patch(
+            "builtins.input",
+            side_effect=[
+                "CREATE users id:int",
+                "INSERT users 1",
+                "ALTER users ADD COLUMN name:str",
+                "EXIT",
+            ],
+        ):
+            run_shell(self.db)
+
+        table = self.db.get_table("users")
+        self.assertEqual(table.columns, [("id", int), ("name", str)])
+        self.assertEqual(table.rows, [[1, None]])
+
     def test_create_and_insert_command_support_unit_suffixes(self):
         with patch(
             "builtins.input",

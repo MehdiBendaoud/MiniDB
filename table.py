@@ -47,6 +47,30 @@ class Table:
         
         
 
+    def add_column(self, column_name, column_type, unit=None):
+        if not isinstance(column_name, str) or not column_name:
+            raise ValueError("Column name must be non-empty text.")
+        if any(name == column_name for name, _ in self.columns):
+            raise ColumnError(f"Column '{column_name}' already exists.")
+        if column_type not in TYPES.values():
+            raise ValueError(f"Unsupported column type: {column_type!r}.")
+        if unit is not None:
+            if column_type not in (int, float):
+                raise ValueError(
+                    f"Column '{column_name}' must use int or float to have a unit."
+                )
+            if not isinstance(unit, str) or not unit:
+                raise ValueError(
+                    f"Unit for column '{column_name}' must be non-empty text."
+                )
+
+        new_rows = [list(row) + [None] for row in self.rows]
+        self.columns.append((column_name, column_type))
+        if unit is not None:
+            self.units[column_name] = unit
+        self.rows[:] = new_rows
+
+
     def select(self, *columns, condition=None):
         if not columns and condition is None:
             return self.rows
