@@ -65,6 +65,37 @@ class Table:
         row_numbers = [row_number for row_number, _ in indexed_rows]
         return rows, row_numbers
 
+    def sort_with_row_numbers(self, column, descending=False):
+        column_index = self.get_column_index(column)
+        indexed_rows = list(enumerate(self.rows, start=1))
+        non_null_rows = [
+            (row_number, row)
+            for row_number, row in indexed_rows
+            if row[column_index] is not None
+        ]
+        null_rows = [
+            (row_number, row)
+            for row_number, row in indexed_rows
+            if row[column_index] is None
+        ]
+
+        def sort_key(indexed_row):
+            value = indexed_row[1][column_index]
+            return value.casefold() if isinstance(value, str) else value
+
+        sorted_rows = sorted(
+            non_null_rows, key=sort_key, reverse=descending
+        ) + null_rows
+        return (
+            [row for _, row in sorted_rows],
+            [row_number for row_number, _ in sorted_rows],
+        )
+
+    def sort_rows(self, column, descending=False):
+        sorted_rows, _ = self.sort_with_row_numbers(column, descending)
+        self.rows[:] = sorted_rows
+        return len(self.rows)
+
     def get_row(self, index):
         if not 1 <= index <= len(self.rows):
             raise ValueError(f"Row {index} does not exist.")

@@ -109,8 +109,10 @@ This is a small command language, not full SQL. In particular:
 
 - The filtered form displays all columns. It does not yet combine a condition
   with a separate list of projected columns.
-- It supports one condition at a time; `AND`, `OR`, sorting, and joins are not
+- It supports one condition at a time; `AND`, `OR`, and joins are not
   implemented.
+- `ORDER BY` sorts the full displayed table; it cannot yet be combined with a
+  filter or column projection.
 - `ROW` and `CELL` use the current 1-based position, not a permanent row ID.
 
 These features can be explored later as the project grows.

@@ -76,6 +76,7 @@ HELP = {
             "SELECT <table> ROW <n>",
             "SELECT <table> CELL <address>",
             "SELECT <table> CELL <n> <column>",
+            "SELECT <table> ORDER BY <column> [ASC|DESC]",
         ],
         "examples": [
             "SELECT students",
@@ -84,14 +85,33 @@ HELP = {
             "SELECT users ROW 2",
             "SELECT users CELL B2",
             "SELECT users CELL 2 salary",
+            "SELECT payroll ORDER BY salary DESC",
         ],
         "notes": [
             "WHERE followed by column names displays those columns for every row.",
             "WHERE with an operator filters rows and displays all their columns.",
+            "ORDER BY sorts displayed rows by column; ASC is the default and DESC reverses the order.",
+            "Text sorts alphabetically without case sensitivity; NULL values appear last.",
+            "Sorting only changes display order; row numbers still refer to the original table positions.",
             "Cell addresses use column letters and 1-based row numbers (for example, B2).",
             "Displayed tables show column letters, column names, and row numbers.",
             "CELL also accepts a row number and column name for compatibility.",
             "Operators: = != > < >= <=",
+        ],
+    },
+    "SORT": {
+        "info": "Reorder a table's rows by a column",
+        "usage": ["SORT <table> <column> [ASC|DESC]"],
+        "examples": [
+            "SORT payroll salary",
+            "SORT payroll salary DESC",
+            "SORT students name ASC",
+        ],
+        "notes": [
+            "ASC is the default; text sorts alphabetically without case sensitivity.",
+            "Numeric values sort numerically and NULL values appear last.",
+            "This changes the table's row order in memory; use SAVE to keep it in a database file.",
+            "Column can be identified by its name or spreadsheet letter.",
         ],
     },
     "DELETE": {

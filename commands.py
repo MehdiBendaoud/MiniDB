@@ -177,7 +177,7 @@ def cmd_select(db, args):
     usage = (
         "Usage: SELECT <table> [WHERE <column> [<column> ...] | "
         "WHERE <column> <op> <value> | ROW <n> | CELL <address> | "
-        "CELL <n> <column>]"
+        "CELL <n> <column> | ORDER BY <column> [ASC|DESC]]"
     )
     if not args:
         raise ValueError(usage)
@@ -210,6 +210,18 @@ def cmd_select(db, args):
             columns=[args[3]],
             row_numbers=[row_number],
         )
+    elif (
+        mode == "ORDER"
+        and len(args) in (4, 5)
+        and args[2].upper() == "BY"
+    ):
+        direction = args[4].upper() if len(args) == 5 else "ASC"
+        if direction not in ("ASC", "DESC"):
+            raise ValueError(usage)
+        rows, row_numbers = table.sort_with_row_numbers(
+            args[3], descending=direction == "DESC"
+        )
+        table.display(rows=rows, row_numbers=row_numbers)
     elif mode == "WHERE":
         selection = args[2:]
         if len(selection) == 3 and selection[1] in OPERATORS:
@@ -283,6 +295,20 @@ def cmd_delete(db, args):
     else:
         raise ValueError(usage)
     
+
+def cmd_sort(db, args):
+    usage = "Usage: SORT <table> <column> [ASC|DESC]"
+    if len(args) not in (2, 3):
+        raise ValueError(usage)
+
+    direction = args[2].upper() if len(args) == 3 else "ASC"
+    if direction not in ("ASC", "DESC"):
+        raise ValueError(usage)
+
+    table = db.get_table(args[0])
+    count = table.sort_rows(args[1], descending=direction == "DESC")
+    print(f"--> {count} row(s) sorted by '{args[1]}' ({direction}).")
+
 
 def cmd_save(db, args):
     if len(args) > 1:
@@ -374,6 +400,7 @@ COMMANDS = {
     "INSERT": cmd_insert,
     "UPDATE": cmd_update,
     "SELECT": cmd_select,
+    "SORT": cmd_sort,
     "DELETE": cmd_delete,
     "DROP"  : cmd_drop,
     "HELP"  : cmd_help,

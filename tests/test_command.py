@@ -13,6 +13,7 @@ from commands import (
     cmd_load,
     cmd_save,
     cmd_select,
+    cmd_sort,
     cmd_update,
 )
 from database import Database
@@ -28,7 +29,7 @@ class TestCommands(unittest.TestCase):
             set(COMMANDS),
             {
                 "CREATE", "INSERT", "UPDATE", "SELECT",
-                "DELETE", "DROP", "HELP", "SAVE", "LOAD",
+                "SORT", "DELETE", "DROP", "HELP", "SAVE", "LOAD",
             }
         )
 
@@ -376,9 +377,135 @@ class TestCommands(unittest.TestCase):
             column_indices=[1],
         )
 
+    def test_cmd_select_order_by_sorts_numeric_values_and_keeps_original_rows(self):
+        cmd_create(self.db, ["payroll", "name:str", "salary:int"])
+        table = self.db.get_table("payroll")
+        table.insert(["Zoe", 2500])
+        table.insert(["alice", 3200])
+        table.insert(["Alice", 2900])
+        table.insert(["Mia", 2700])
+        table.update_cell(4, "salary", None)
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["payroll", "ORDER", "BY", "salary"])
+
+        display.assert_called_once_with(
+            rows=[
+                ["Zoe", 2500],
+                ["Alice", 2900],
+                ["alice", 3200],
+                ["Mia", None],
+            ],
+            row_numbers=[1, 3, 2, 4],
+        )
+        self.assertEqual(
+            table.rows,
+            [
+                ["Zoe", 2500],
+                ["alice", 3200],
+                ["Alice", 2900],
+                ["Mia", None],
+            ],
+        )
+
+    def test_cmd_select_order_by_descending_and_case_insensitive_text(self):
+        cmd_create(self.db, ["payroll", "name:str", "salary:int"])
+        table = self.db.get_table("payroll")
+        table.insert(["Zoe", 2500])
+        table.insert(["alice", 3200])
+        table.insert(["Alice", 2900])
+        table.insert(["Mia", 2700])
+        table.update_cell(4, "salary", None)
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["payroll", "ORDER", "BY", "salary", "DESC"])
+
+        display.assert_called_once_with(
+            rows=[
+                ["alice", 3200],
+                ["Alice", 2900],
+                ["Zoe", 2500],
+                ["Mia", None],
+            ],
+            row_numbers=[2, 3, 1, 4],
+        )
+
+        with patch.object(table, "display") as display:
+            cmd_select(self.db, ["payroll", "ORDER", "BY", "name"])
+
+        display.assert_called_once_with(
+            rows=[
+                ["alice", 3200],
+                ["Alice", 2900],
+                ["Mia", None],
+                ["Zoe", 2500],
+            ],
+            row_numbers=[2, 3, 4, 1],
+        )
+
+    def test_cmd_select_order_by_rejects_invalid_direction(self):
+        cmd_create(self.db, ["payroll", "salary:int"])
+
+        with self.assertRaisesRegex(ValueError, "Usage: SELECT"):
+            cmd_select(
+                self.db, ["payroll", "ORDER", "BY", "salary", "SIDEWAYS"]
+            )
+
     def test_cmd_select_wrong_argument_count_raises(self):
         with self.assertRaises(ValueError):
             cmd_select(self.db, [])
+
+    def test_cmd_sort_reorders_original_rows_and_keeps_nulls_last(self):
+        cmd_create(self.db, ["payroll", "name:str", "salary:int"])
+        table = self.db.get_table("payroll")
+        table.insert(["Zoe", 2500])
+        table.insert(["Alice", 3200])
+        table.insert(["Mia", 2700])
+        table.update_cell(3, "salary", None)
+        original_rows = table.rows
+
+        with patch("builtins.print"):
+            cmd_sort(self.db, ["payroll", "salary"])
+
+        self.assertIs(table.rows, original_rows)
+        self.assertEqual(
+            table.rows,
+            [["Zoe", 2500], ["Alice", 3200], ["Mia", None]],
+        )
+
+        with patch("builtins.print"):
+            cmd_sort(self.db, ["payroll", "salary", "DESC"])
+
+        self.assertEqual(
+            table.rows,
+            [["Alice", 3200], ["Zoe", 2500], ["Mia", None]],
+        )
+
+    def test_cmd_sort_reorders_text_column_alphabetically(self):
+        cmd_create(self.db, ["users", "name:str", "age:int"])
+        table = self.db.get_table("users")
+        table.insert(["zoe", 25])
+        table.insert(["alice", 30])
+        table.insert(["Alice", 28])
+
+        with patch("builtins.print"):
+            cmd_sort(self.db, ["users", "name", "ASC"])
+
+        self.assertEqual(
+            table.rows,
+            [["alice", 30], ["Alice", 28], ["zoe", 25]],
+        )
+
+    def test_cmd_sort_rejects_invalid_direction_without_mutating_rows(self):
+        cmd_create(self.db, ["users", "name:str"])
+        table = self.db.get_table("users")
+        table.insert(["Zoe"])
+        table.insert(["Alice"])
+
+        with self.assertRaisesRegex(ValueError, "Usage: SORT"):
+            cmd_sort(self.db, ["users", "name", "SIDEWAYS"])
+
+        self.assertEqual(table.rows, [["Zoe"], ["Alice"]])
 
     def test_cmd_delete_by_row_removes_row(self):
         cmd_create(self.db, ["users", "id:int", "name:str"])

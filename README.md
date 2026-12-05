@@ -16,6 +16,7 @@ inspect rows, delete data, and save or load a database using a JSON file.
 - Update a cell, row, column, or rectangular cell range.
 - Display numeric values with optional per-column suffixes such as `$` or `%`.
 - Display a table's rows in a readable, aligned format.
+- Sort the displayed result or reorder a table's stored rows by a column.
 - Delete a row by its displayed row number, or delete rows matching a condition.
 - Save the complete database to a JSON file and load it later.
 - Create a `.bak` copy of an existing save file when saving over it.
@@ -177,6 +178,18 @@ SELECT users WHERE name = John
 SELECT users WHERE salary > 3000
 ```
 
+Sort the displayed rows by any column. `ASC` (ascending) is the default;
+`DESC` sorts in reverse order. Numeric columns sort by numeric value, text
+columns alphabetically without case sensitivity, and `NULL` values appear
+last. Sorting changes only the display order: it does not rearrange stored
+rows, and displayed row numbers continue to refer to their original positions.
+
+```text
+SELECT payroll ORDER BY salary
+SELECT payroll ORDER BY salary DESC
+SELECT students ORDER BY name ASC
+```
+
 Access a complete row by its 1-based position. For a single cell, use a
 spreadsheet-style address: columns are labeled `A`, `B`, `C`, and so on, and
 rows start at `1` (the first table column is `A`). After `Z`, column labels
@@ -208,6 +221,24 @@ SELECT users CELL 2 salary
 ```
 
 Filtering only displays results; it does not change or delete the stored rows.
+
+### `SORT` — reorder the table's rows
+
+Unlike `SELECT ... ORDER BY`, the `SORT` command changes the row order in the
+table itself. Sort by any column name or spreadsheet letter; ascending order
+is the default:
+
+```text
+SORT payroll salary
+SORT payroll salary DESC
+SORT students name
+```
+
+Text sorts alphabetically without case sensitivity, numbers sort numerically,
+and `NULL` values stay last in either direction. After sorting, row numbers
+refer to the new positions, which affects commands such as `SELECT ... ROW`,
+`UPDATE`, and `DELETE`. The changed order remains in memory until changed
+again; use `SAVE` to persist it to a database file.
 
 ### `DELETE` — remove rows, columns, or cell contents
 
@@ -326,7 +357,7 @@ first two rows, provided the database was loaded from the save file first.
 .
 ├── main.py        # Application entry point and default database startup
 ├── shell.py       # Reads command lines and dispatches commands
-├── commands.py    # Implements CREATE, INSERT, UPDATE, SELECT, DELETE, DROP, SAVE, LOAD, HELP
+├── commands.py    # Implements CREATE, INSERT, UPDATE, SELECT, SORT, DELETE, DROP, SAVE, LOAD, HELP
 ├── database.py    # Database and table collection behavior
 ├── table.py       # Table columns, row validation/access, selection, deletion, display
 ├── config.py      # Supported types, operators, help text, and default file path
@@ -356,7 +387,6 @@ JSON serialization, save/load, and error cases.
 
 This project is still evolving. Some useful areas to explore next are:
 
-- Add sorting and more advanced query options.
 - Allow selected columns and row filters to be combined in one `SELECT`.
 - Improve boolean input parsing. Currently the `bool` type uses Python's
   built-in conversion, where any non-empty text (including `"False"`) converts
@@ -376,4 +406,6 @@ small pieces, testing behavior, and learning how data can be represented and
 stored. See [the unit suffix learner notes](./notes/UNIT_SUFFIX_EXPLANATION.md)
 for a walkthrough of how display units stay separate from numeric values, and
 [the UPDATE learner note](./notes/UPDATE_EXPLANATION.md) for how typed updates
-and ranges work. Suggestions and constructive feedback are welcome.
+and ranges work. The [sorting learner note](./notes/SORT_EXPLANATION.md)
+explains `ORDER BY` and how sorted display order relates to stored rows.
+Suggestions and constructive feedback are welcome.
