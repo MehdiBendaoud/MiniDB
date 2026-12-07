@@ -17,6 +17,11 @@ OPERATORS = {
 }
 
 DATABASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "databases")
+APP_ICON_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "assets",
+    "minidb.ico",
+)
 DEFAULT_PATH = os.path.join(DATABASE_DIR, "minidb.json")
 LEGACY_DEFAULT_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "minidb.json"

@@ -15,7 +15,8 @@ class TestDatabaseSelection(unittest.TestCase):
         self.legacy_path = os.path.join(self.tmp.name, "minidb.json")
         self.patches = (
             patch("main.DATABASE_DIR", self.database_dir),
-            patch("main.LEGACY_DEFAULT_PATH", self.legacy_path),
+            patch("database_files.DATABASE_DIR", self.database_dir),
+            patch("database_files.LEGACY_DEFAULT_PATH", self.legacy_path),
         )
         for active_patch in self.patches:
             active_patch.start()

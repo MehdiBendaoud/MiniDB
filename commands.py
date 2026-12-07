@@ -219,19 +219,18 @@ def cmd_select(db, args):
 
     table = db.get_table(args[0])
     if len(args) == 1:
-        table.display()
-        return
+        return table.display()
 
     mode = args[1].upper()
     if mode == "ROW" and len(args) == 3:
         row_number = int(args[2])
         row = table.get_row(row_number)
-        table.display(rows=[row], row_numbers=[row_number])
+        return table.display(rows=[row], row_numbers=[row_number])
     elif mode == "CELL" and len(args) == 3:
         row_number, column_index = table.get_cell_coordinates(args[2])
         value = table.get_row(row_number)[column_index]
         column_name = table.columns[column_index][0]
-        table.display(
+        return table.display(
             rows=[[value]],
             columns=[column_name],
             row_numbers=[row_number],
@@ -240,7 +239,7 @@ def cmd_select(db, args):
     elif mode == "CELL" and len(args) == 4:
         row_number = int(args[2])
         value = table.get_cell(row_number, args[3])
-        table.display(
+        return table.display(
             rows=[[value]],
             columns=[args[3]],
             row_numbers=[row_number],
@@ -256,7 +255,7 @@ def cmd_select(db, args):
         rows, row_numbers = table.sort_with_row_numbers(
             args[3], descending=direction == "DESC"
         )
-        table.display(rows=rows, row_numbers=row_numbers)
+        return table.display(rows=rows, row_numbers=row_numbers)
     elif mode == "WHERE":
         selection = args[2:]
         if len(selection) == 3 and selection[1] in OPERATORS:
@@ -266,10 +265,10 @@ def cmd_select(db, args):
             rows, row_numbers = table.select_with_row_numbers(
                 condition=condition
             )
-            table.display(rows=rows, row_numbers=row_numbers)
+            return table.display(rows=rows, row_numbers=row_numbers)
         elif selection and not any(token in OPERATORS for token in selection):
             rows, row_numbers = table.select_with_row_numbers(*selection)
-            table.display(
+            return table.display(
                 rows=rows,
                 columns=selection,
                 row_numbers=row_numbers,
@@ -283,7 +282,7 @@ def cmd_select(db, args):
 
 
 # row delete command methode to convert (index/condition) input into real input to delete from table.
-def cmd_delete(db, args):
+def cmd_delete(db, args, confirm=None):
     usage = (
         "Usage: DELETE <table> ROW <n> | CELL <address> | "
         "CELL <n> <column> | COLUMN <letter-or-name> [...] | "
@@ -294,6 +293,20 @@ def cmd_delete(db, args):
 
     table = db.get_table(args[0])
     mode = args[1].upper()
+    valid_syntax = (
+        (mode == "ROW" and len(args) == 3)
+        or (mode == "CELL" and len(args) in (3, 4))
+        or (mode == "COLUMN" and len(args) >= 3)
+        or (mode == "WHERE" and len(args) == 5)
+        or (mode == "KEY" and len(args) >= 3)
+    )
+    if not valid_syntax:
+        raise ValueError(usage)
+    if confirm is not None and not confirm(
+        f"> sure you want to delete data from {table.name}? (y/n): "
+    ):
+        print("> delete cancelled.")
+        return False
 
     if mode == "ROW" and len(args) == 3:
         removed = table.delete(index = int(args[2]))
@@ -358,10 +371,17 @@ def cmd_save(db, args):
     save_database(db, path)
     db.path = path
     print(f"> {db.name} saved to {path} ({len(db.tables)} table(s)).")
+    return True
 
 
 
-def cmd_load(db, args):
+def _confirmation_choice(prompt, confirm):
+    if confirm is None:
+        return input(prompt).strip().lower()
+    return "y" if confirm(prompt) else "n"
+
+
+def cmd_load(db, args, confirm=None):
     if len(args) > 1:
         raise ValueError("Usage: LOAD [file]")
 
@@ -373,23 +393,29 @@ def cmd_load(db, args):
 
     loaded = load_database(path)   
 
+    was_loaded = False
     while True:
-        choice = input(f"> replace {db.name} ({len(db.tables)} table(s)) with {path}? unsaved changes are lost (y/n): ").strip().lower()
+        prompt = (
+            f"> replace {db.name} ({len(db.tables)} table(s)) with {path}? "
+            "unsaved changes are lost (y/n): "
+        )
+        choice = _confirmation_choice(prompt, confirm)
         if choice == "y":
             db.name = loaded.name
             db.tables = loaded.tables
             db.path = loaded.path
             print(f"> loaded {db.name} from {path} ({len(db.tables)} table(s)).")
+            was_loaded = True
             break
         elif choice == "n":
             print("> load cancelled.")
             break
         else:
             print("> invalid input, please type y or n.")
-            
-            
-   
-def cmd_drop(db, args):
+    return was_loaded
+
+
+def cmd_drop(db, args, confirm=None):
     if len(args) != 1:
         raise ValueError("Usage: DROP <table>")
 
@@ -397,7 +423,8 @@ def cmd_drop(db, args):
     db.get_table(name)   
 
     while True:
-        choice = input(f"> sure you want to drop {name} from {db.name}? (y/n): ").strip().lower()
+        prompt = f"> sure you want to drop {name} from {db.name}? (y/n): "
+        choice = _confirmation_choice(prompt, confirm)
         if choice == "y":
             db.drop_table(name)
             print(f"> {name} deleted from {db.name}.")
@@ -411,28 +438,27 @@ def cmd_drop(db, args):
     
 def cmd_help(db, args):
     if len(args) == 0:
-        print("Available commands:")
+        lines = ["Available commands:"]
         for name, entry in HELP.items():
-            print(f"  {name.ljust(8)} {entry['info']}")
-        print("Type HELP <command> for details.")
+            lines.append(f"  {name.ljust(8)} {entry['info']}")
+        lines.append("Type HELP <command> for details.")
     elif len(args) == 1:
         name = args[0].upper()
         if name not in HELP:
             raise ValueError(f"Unknown command: {args[0]}")
         entry = HELP[name]
-        print(f"{name} - {entry['info']}")
-        print("Usage:")
-        for line in entry["usage"]:
-            print(f"  {line}")
-        print("Examples:")
-        for line in entry["examples"]:
-            print(f"  {line}")
+        lines = [f"{name} - {entry['info']}", "Usage:"]
+        lines.extend(f"  {line}" for line in entry["usage"])
+        lines.append("Examples:")
+        lines.extend(f"  {line}" for line in entry["examples"])
         for note in entry.get("notes", []):
-            print(f"Note: {note}")
+            lines.append(f"Note: {note}")
     else:
         raise ValueError("Usage: HELP [command]")
-        
 
+    for line in lines:
+        print(line)
+    return "\n".join(lines)
 
     
     

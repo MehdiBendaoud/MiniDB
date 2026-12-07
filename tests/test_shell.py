@@ -2,7 +2,8 @@ import unittest
 from unittest.mock import patch
 
 from database import Database
-from shell import run_shell
+from shell import execute_line, run_shell
+from table import TableDisplay
 
 
 class TestShell(unittest.TestCase):
@@ -28,6 +29,91 @@ class TestShell(unittest.TestCase):
 
         self.assertEqual(action, ("quit", None))
         printed.assert_called_once_with("Error: Usage: EXIT [TO <db name>|ALL]")
+
+    def test_execute_line_uses_the_terminal_insert_parser(self):
+        self.db.create_table("users", [("id", int), ("name", str)])
+
+        result = execute_line(
+            self.db,
+            'INSERT users 1 "Smith, Alex", 2 Mia',
+            capture_output=True,
+        )
+
+        self.assertIsNone(result.error)
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[1, "Smith, Alex"], [2, "Mia"]],
+        )
+        self.assertIn("inserted", result.output)
+
+    def test_execute_line_returns_command_errors_for_the_gui(self):
+        result = execute_line(self.db, "SELECT missing", capture_output=True)
+
+        self.assertEqual(result.error, "table not found.")
+        self.assertTrue(result.prefix_error)
+        self.assertEqual(result.command, "SELECT")
+
+    def test_execute_line_returns_structured_select_data(self):
+        self.db.create_table(
+            "payroll",
+            [("id", int), ("salary", float)],
+            units={"salary": "$"},
+        )
+        table = self.db.get_table("payroll")
+        table.insert([1, 120.5])
+        table.insert([2, 200.0])
+
+        result = execute_line(
+            self.db,
+            "SELECT payroll WHERE salary",
+            capture_output=True,
+        )
+
+        self.assertIsInstance(result.data, TableDisplay)
+        self.assertEqual(result.data.table_name, "payroll")
+        self.assertEqual(result.data.columns[0].index, 1)
+        self.assertEqual(result.data.columns[0].label, "B")
+        self.assertEqual(result.data.columns[0].name, "salary")
+        self.assertEqual(result.data.columns[0].column_type, float)
+        self.assertEqual(result.data.columns[0].unit, "$")
+        self.assertEqual(result.data.rows, ((120.5,), (200.0,)))
+        self.assertEqual(result.data.row_numbers, (1, 2))
+        self.assertIn("120.5$", result.output)
+
+    def test_execute_line_returns_help_text_without_losing_terminal_output(self):
+        result = execute_line(self.db, "HELP CREATE", capture_output=True)
+
+        self.assertIsInstance(result.data, str)
+        self.assertIn("CREATE -", result.data)
+        self.assertEqual(result.output.strip(), result.data)
+
+    def test_execute_line_uses_injected_confirmation(self):
+        self.db.create_table("users", [("id", int)])
+
+        result = execute_line(
+            self.db,
+            "DROP users",
+            confirm=lambda prompt: True,
+            capture_output=True,
+        )
+
+        self.assertFalse(self.db.table_exist("users"))
+        self.assertIn("deleted", result.output)
+
+    def test_execute_line_can_cancel_delete_with_injected_confirmation(self):
+        self.db.create_table("users", [("id", int)])
+        self.db.get_table("users").insert([1])
+
+        result = execute_line(
+            self.db,
+            "DELETE users ROW 1",
+            confirm=lambda prompt: False,
+            capture_output=True,
+        )
+
+        self.assertEqual(self.db.get_table("users").rows, [[1]])
+        self.assertIn("delete cancelled", result.output)
+        self.assertEqual(result.command, "DELETE")
 
     def test_end_of_input_and_keyboard_interrupt_exit_cleanly(self):
         for interruption in (EOFError, KeyboardInterrupt):

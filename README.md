@@ -1,12 +1,12 @@
 # MiniDB
 
-MiniDB is a small command-line database project I am building as a second-year
-computer science student. I made it to practise Python, problem-solving, and
-writing commands that work with structured data.
+MiniDB is a small Python database project I am building as a second-year
+computer science student. It has a terminal shell and a PySide6 desktop
+manager, and helps me practise Python, problem-solving, and structured data.
 
 It is a learning project and is **not finished**. It is not intended to replace
-a production database. The current version lets you create tables, add and
-inspect rows, delete data, and save or load a database using a JSON file.
+a production database. You can create tables, add and inspect rows, delete
+data, and save or load databases using JSON files.
 
 ## What it can do
 
@@ -23,26 +23,49 @@ inspect rows, delete data, and save or load a database using a JSON file.
 - Create a `.bak` copy of an existing save file when saving over it.
 - Show command help in the program.
 - Report common command, table, column, type, and file errors.
+- Browse databases and tables and view command results in the desktop app.
+- Switch between database files stored in the separate `databases/` folder.
 
 ## Requirements
 
 - Python 3
-- No third-party packages are currently required; the project uses Python's
-  standard library.
+- PySide6 is required for the desktop application. Install it with
+  `python -m pip install -r requirements.txt`.
+- The terminal application uses only Python's standard library.
 
-## Run the program
+## Run MiniDB
 
-Open a terminal in the project folder and run:
+The terminal version remains available from a terminal in the project folder:
 
 ```text
 python main.py
 ```
 
-At startup, enter a database file name, with or without the `.json` extension.
-MiniDB loads that file if it exists in `databases/`; otherwise, it creates and
-saves a new empty database there before opening the command prompt. The folder
-is created automatically. If you choose `minidb` and the older root-level
-`minidb.json` exists, MiniDB imports it into `databases/minidb.json`.
+To use the desktop database manager, first install the requirements and start
+the app:
+
+```text
+python -m pip install -r requirements.txt
+python app.py
+```
+
+At startup, choose an existing database or enter a name to create one.
+Databases are stored as JSON files in `databases/`, which is created
+automatically. The desktop app can reopen the last database from Settings.
+Theme, font size, delete/drop confirmations, and startup behavior can be
+configured in Settings. Changes are saved with `Ctrl+S`; autosave is optional.
+Desktop preferences are stored locally in the ignored `settings.json` file.
+
+On Windows, create a desktop shortcut that launches the GUI without a terminal
+window by running this from the project folder:
+
+```text
+powershell -ExecutionPolicy Bypass -File .\scripts\create_desktop_shortcut.ps1
+```
+
+The shortcut uses `pythonw.exe` from the Python installation found on your
+`PATH`. Run the app from a terminal with `python app.py` if you want to see
+startup output while troubleshooting.
 
 Use `EXIT` to leave the command prompt.
 
@@ -385,17 +408,23 @@ first two rows, provided the database was loaded from the save file first.
 
 ```text
 .
-├── main.py        # Application entry point and default database startup
-├── shell.py       # Reads command lines and dispatches commands
-├── commands.py    # Implements CREATE, ALTER, INSERT, UPDATE, SELECT, SORT, DELETE, DROP, SAVE, LOAD, HELP
-├── database.py    # Database and table collection behavior
-├── table.py       # Table columns, row validation/access, selection, deletion, display
-├── config.py      # Supported types, operators, help text, and database folder
-├── storage.py     # JSON serialization and file save/load operations
-├── errors.py      # MiniDB-specific exception classes
-├── databases/     # Selected JSON databases, created at runtime
-├── tests/         # Automated unit tests
-└── notes/         # Learning notes
+├── app.py                 # Desktop application entry point
+├── main.py                # Terminal application entry point
+├── gui/                   # PySide6 desktop interface
+├── assets/                # Desktop icon (SVG source and Windows ICO)
+├── scripts/               # Windows desktop-shortcut helper
+├── databases/             # Selected JSON databases, created at runtime
+├── settings.py            # Desktop preferences and persistence
+├── requirements.txt       # Desktop application dependency
+├── shell.py               # Shared command-line dispatch
+├── commands.py            # Database command implementations
+├── database.py            # Database and table collection behavior
+├── table.py               # Table structure, validation, selection, and display
+├── config.py              # Supported types, operators, and application paths
+├── storage.py             # JSON serialization and file save/load operations
+├── errors.py              # MiniDB-specific exception classes
+├── tests/                 # Automated unit tests
+└── notes/                 # Learning notes
 ```
 
 Database files and their backups are local data, not Python source code. The
@@ -420,7 +449,7 @@ This project is still evolving. Some useful areas to explore next are:
 - Allow selected columns and row filters to be combined in one `SELECT`.
 - Add more query features, such as conditional updates or searching across tables.
 - Improve command syntax and error messages as the command set grows.
-- Add project documentation, packaging, and broader test coverage over time.
+- Improve packaging and broaden test coverage over time.
 
 These are possible future improvements, not features currently implemented.
 The project is intentionally being developed step by step as a way to learn.
@@ -434,4 +463,9 @@ for a walkthrough of how display units stay separate from numeric values, and
 [the UPDATE learner note](./notes/UPDATE_EXPLANATION.md) for how typed updates
 and ranges work. The [sorting learner note](./notes/SORT_EXPLANATION.md)
 explains `ORDER BY` and how sorted display order relates to stored rows.
+The [bug-fix learner note](./notes/BUG_FIXES_EXPLANATION.md) explains the
+input, loading, saving, and sorting edge cases fixed after the project review.
+The [desktop interface learner guide](./notes/DESKTOP_INTERFACE_GUIDE.md)
+explains how to use the GUI and how it reuses MiniDB's existing command and
+storage logic.
 Suggestions and constructive feedback are welcome.

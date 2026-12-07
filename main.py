@@ -1,36 +1,16 @@
-import os
-
-from config import DATABASE_DIR, LEGACY_DEFAULT_PATH
-from database import Database
+from config import DATABASE_DIR
 from errors import StorageError
 from shell import run_shell
-from storage import load_database, save_database
-
-
-def _database_filename(selection):
-    name = selection.strip()
-    if name.lower().endswith(".json"):
-        name = name[:-5]
-    if (
-        not name
-        or name in (".", "..")
-        or "/" in name
-        or "\\" in name
-        or "\0" in name
-        or any(character in name for character in '<>:"|?*')
-        or name.endswith((".", " "))
-    ):
-        raise ValueError("Enter a valid database file name, not a path.")
-    return name, name + ".json"
+from database_files import (
+    database_exists,
+    database_filename as _database_filename,
+    list_database_files,
+    open_or_create_database,
+)
 
 
 def _show_available_databases():
-    available = sorted(
-        filename
-        for filename in os.listdir(DATABASE_DIR)
-        if filename.lower().endswith(".json")
-        and os.path.isfile(os.path.join(DATABASE_DIR, filename))
-    )
+    available = list_database_files()
     if available:
         print("Available databases: " + ", ".join(available))
     else:
@@ -51,27 +31,15 @@ def _choose_database():
             print(f"Error: {e}")
 
 
-def _create_database(name, path):
-    db = Database(name)
-    save_database(db, path)
-    db.path = path
-    print(f"> created database '{name}' at {path}.")
-    return db
-
-
 def _open_database(name, filename):
-    path = os.path.join(DATABASE_DIR, filename)
-    if os.path.exists(path):
-        db = load_database(path)
-        print(f"> loaded {db.name} from {path} ({len(db.tables)} table(s)).")
-        return db
-    if filename.lower() == "minidb.json" and os.path.isfile(LEGACY_DEFAULT_PATH):
-        db = load_database(LEGACY_DEFAULT_PATH)
-        save_database(db, path)
-        db.path = path
-        print(f"> imported existing database to {path}.")
-        return db
-    return _create_database(name, path)
+    db, status = open_or_create_database(name, filename)
+    if status == "loaded":
+        print(f"> loaded {db.name} from {db.path} ({len(db.tables)} table(s)).")
+    elif status == "imported":
+        print(f"> imported existing database to {db.path}.")
+    else:
+        print(f"> created database '{name}' at {db.path}.")
+    return db
 
 
 def _confirm_create_database(name):
@@ -91,12 +59,6 @@ def _confirm_create_database(name):
 
 
 def main():
-    try:
-        os.makedirs(DATABASE_DIR, exist_ok=True)
-    except OSError as e:
-        print(f"Error: Could not create database folder '{DATABASE_DIR}': {e}")
-        return 1
-
     db = None
     while True:
         if db is None:
@@ -130,11 +92,7 @@ def main():
             print(f"Error: {e}")
             continue
 
-        path = os.path.join(DATABASE_DIR, filename)
-        if not os.path.exists(path) and not (
-            filename.lower() == "minidb.json"
-            and os.path.isfile(LEGACY_DEFAULT_PATH)
-        ):
+        if not database_exists(filename):
             confirmed = _confirm_create_database(name)
             if confirmed is None:
                 return 0

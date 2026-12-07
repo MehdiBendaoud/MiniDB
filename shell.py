@@ -1,3 +1,6 @@
+from contextlib import redirect_stdout
+from dataclasses import dataclass
+from io import StringIO
 import shlex
 
 from commands import (
@@ -6,6 +9,17 @@ from commands import (
     _LiteralInsertValue,
 )
 from errors import MiniDBError
+
+
+@dataclass
+class ShellResult:
+    action: str = "continue"
+    target: str = None
+    output: str = ""
+    error: str = None
+    prefix_error: bool = True
+    data: object = None
+    command: str = ""
 
 
 def _split_insert_line(line):
@@ -50,6 +64,62 @@ def _split_insert_line(line):
     return parts
 
 
+def _dispatch_line(db, line, confirm):
+    parts = shlex.split(line)
+    if not parts:
+        return ShellResult()
+
+    name, args = parts[0].upper(), parts[1:]
+    if name == "EXIT":
+        if not args:
+            return ShellResult(action="choose", command=name)
+        if len(args) == 1 and args[0].upper() == "ALL":
+            return ShellResult(action="quit", command=name)
+        if len(args) == 2 and args[0].upper() == "TO":
+            return ShellResult(action="switch", target=args[1], command=name)
+        return ShellResult(
+            error="Usage: EXIT [TO <db name>|ALL]",
+            command=name,
+        )
+
+    if name == "INSERT":
+        parts = _split_insert_line(line)
+        name, args = parts[0].upper(), parts[1:]
+    if name not in COMMANDS:
+        return ShellResult(
+            error=f"Unknown command: {name}",
+            prefix_error=False,
+            command=name,
+        )
+
+    if name in ("DELETE", "DROP", "LOAD"):
+        data = COMMANDS[name](db, args, confirm=confirm)
+    else:
+        data = COMMANDS[name](db, args)
+    return ShellResult(data=data, command=name)
+
+
+def execute_line(db, line, confirm=None, capture_output=False):
+    output = StringIO() if capture_output else None
+    try:
+        if capture_output:
+            with redirect_stdout(output):
+                result = _dispatch_line(db, line, confirm)
+        else:
+            result = _dispatch_line(db, line, confirm)
+    except (MiniDBError, ValueError) as error:
+        try:
+            parts = shlex.split(line)
+        except ValueError:
+            parts = []
+        command = parts[0].upper() if parts else ""
+        result = ShellResult(error=str(error), command=command)
+
+    if output is not None:
+        result.output = output.getvalue()
+    return result
+
+
 def run_shell(db):
     while True:
         try:
@@ -59,26 +129,11 @@ def run_shell(db):
             return "quit", None
         if not line:
             continue
-        try:
-            parts = shlex.split(line)
-            if not parts:
-                continue
-            name, args = parts[0].upper(), parts[1:]
-            if name == "EXIT":
-                if not args:
-                    return "choose", None
-                if len(args) == 1 and args[0].upper() == "ALL":
-                    return "quit", None
-                if len(args) == 2 and args[0].upper() == "TO":
-                    return "switch", args[1]
-                print("Error: Usage: EXIT [TO <db name>|ALL]")
-                continue
-            if parts[0].upper() == "INSERT":
-                parts = _split_insert_line(line)
-            name, args = parts[0].upper(), parts[1:]
-            if name not in COMMANDS:
-                print(f"Unknown command: {name}")
-                continue
-            COMMANDS[name](db, args)
-        except (MiniDBError, ValueError) as e:
-            print(f"Error: {e}")
+        result = execute_line(db, line)
+        if result.error is not None:
+            message = result.error
+            if result.prefix_error:
+                message = f"Error: {message}"
+            print(message)
+        if result.action != "continue":
+            return result.action, result.target

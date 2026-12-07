@@ -1,9 +1,27 @@
+from dataclasses import dataclass
 import math
 import re
 import unicodedata
 
 from errors import ColumnError, TypeMismatchError
 from config import TYPE_NAMES, TYPES
+
+
+@dataclass(frozen=True)
+class DisplayColumn:
+    index: int
+    label: str
+    name: str
+    column_type: type
+    unit: str = None
+
+
+@dataclass(frozen=True)
+class TableDisplay:
+    table_name: str
+    columns: tuple
+    rows: tuple
+    row_numbers: tuple
 
 
 class Table:
@@ -372,6 +390,21 @@ class Table:
             )
         elif len(column_indices) != len(column_names):
             raise ValueError("Column indices must match the displayed columns.")
+        result = TableDisplay(
+            table_name=self.name,
+            columns=tuple(
+                DisplayColumn(
+                    index=index,
+                    label=self._column_label(index),
+                    name=column,
+                    column_type=self.columns[index][1],
+                    unit=self.units.get(column),
+                )
+                for column, index in zip(column_names, column_indices)
+            ),
+            rows=tuple(tuple(row) for row in rows),
+            row_numbers=tuple(row_numbers),
+        )
         headers = [
             f"{column}({self.units[column]})" if column in self.units else column
             for column in column_names
@@ -450,6 +483,7 @@ class Table:
                 print(f"No rows found in table '{self.name}'.")
             else:
                 print(f"Table '{self.name}' is empty. No rows found.")
+        return result
 
     @staticmethod
     def _column_label(index):
