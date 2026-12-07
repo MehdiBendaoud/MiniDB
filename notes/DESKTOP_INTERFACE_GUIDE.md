@@ -146,6 +146,11 @@ Edits are made to the database in memory. Press **Ctrl+S** or run `SAVE` to
 write the current database to its JSON file. When overwriting an existing
 file, MiniDB keeps a `.bak` copy of the previous file.
 
+Running `SAVE archive` is a Save As operation: the current database is written
+to `archive.json`, and its displayed name and remembered startup file become
+`archive`. If a different file named `archive.json` already exists, MiniDB
+asks before replacing it. The original file is backed up as `.bak`.
+
 The window title and status bar mark changes that have not been saved. When
 you try to switch databases or close MiniDB, choose one of the following:
 

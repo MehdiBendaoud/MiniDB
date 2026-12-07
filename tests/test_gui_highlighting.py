@@ -130,6 +130,23 @@ class TestGuiHighlighting(unittest.TestCase):
             self.window.command_input.completer.model().stringList(),
         )
 
+    def test_enter_runs_command_instead_of_accepting_visible_completion(self):
+        self.window.database.create_table(
+            "p",
+            [("id", int), ("name", str)],
+        )
+        self.window.show()
+        self.window.command_input.setText("INSERT p 1 Al")
+        QApplication.processEvents()
+
+        self.assertTrue(self.window.command_input.completer.popup().isVisible())
+        QTest.keyClick(self.window.command_input, Qt.Key.Key_Return)
+
+        self.assertEqual(
+            self.window.database.get_table("p").rows,
+            [[1, "Al"]],
+        )
+
     def test_up_and_down_navigate_command_history_and_restore_draft(self):
         self.window.command_input.add_to_history("SELECT users")
         self.window.command_input.add_to_history("HELP SELECT")

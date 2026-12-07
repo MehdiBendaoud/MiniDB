@@ -1,4 +1,5 @@
 from copy import deepcopy
+import shlex
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import (
@@ -48,17 +49,17 @@ from gui.settings_dialog import SettingsDialog
 from gui.themes import THEMES, build_stylesheet
 from shell import execute_line
 from settings import AppSettings, save_settings
-from table import TableDisplay
+from table import TableDisplay, text_sort_key
 
 
 class SortableTableWidgetItem(QTableWidgetItem):
     def __init__(self, text, sort_value):
         super().__init__(text)
-        self.setData(Qt.ItemDataRole.UserRole, sort_value)
+        self.sort_value = sort_value
 
     def __lt__(self, other):
-        value = self.data(Qt.ItemDataRole.UserRole)
-        other_value = other.data(Qt.ItemDataRole.UserRole)
+        value = self.sort_value
+        other_value = other.sort_value
         if value is None:
             return False
         if other_value is None:
@@ -70,7 +71,7 @@ class SortableTableWidgetItem(QTableWidgetItem):
             and not isinstance(other_value, bool)
         ):
             return value < other_value
-        return str(value).casefold() < str(other_value).casefold()
+        return text_sort_key(str(value)) < text_sort_key(str(other_value))
 
 
 class MainWindow(QMainWindow):
@@ -165,6 +166,7 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(
             build_stylesheet(self.theme_colors, self.settings.font_size)
         )
+        self.command_input.update_height()
         self.input_highlighter.set_colors(self.theme_colors)
         self.history_highlighter.set_colors(self.theme_colors)
         for name, action in self.theme_actions.items():
@@ -291,7 +293,11 @@ class MainWindow(QMainWindow):
         self.results_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
-        self.results_table.setSortingEnabled(True)
+        self.results_table.setSortingEnabled(False)
+        self.results_table.horizontalHeader().setSortIndicatorShown(True)
+        self.results_table.horizontalHeader().sectionClicked.connect(
+            self._sort_results_table
+        )
         self.results_stack.addWidget(self.results_table)
 
         self.results_text = QTextBrowser()
@@ -316,6 +322,7 @@ class MainWindow(QMainWindow):
             root.addChild(table_item)
         root.setExpanded(True)
         self.database_tree.addTopLevelItem(root)
+        self.database_tree.expandAll()
         self._update_status_bar()
 
     def _update_status_bar(self):
@@ -339,6 +346,7 @@ class MainWindow(QMainWindow):
     def _activate_database(self, database):
         self.database = database
         self._saved_snapshot = deepcopy(database.to_dict())
+        self._update_dirty_state()
         self._refresh_database_tree()
         self._remember_database_name()
 
@@ -423,6 +431,9 @@ class MainWindow(QMainWindow):
         self.command_input.setText(command)
         self._submit_command()
 
+    def _run_tree_table_command(self, command, table_name):
+        self._run_tree_command(f"{command} {shlex.quote(table_name)}")
+
     def _request_database_choice(self):
         if self._confirm_unsaved_changes("switching databases"):
             self._choose_database()
@@ -441,14 +452,16 @@ class MainWindow(QMainWindow):
             table_name = table_item.text(0)
             view_action = menu.addAction("View table")
             view_action.triggered.connect(
-                lambda checked=False: self._run_tree_command(
-                    f"SELECT {table_name}"
+                lambda checked=False: self._run_tree_table_command(
+                    "SELECT",
+                    table_name,
                 )
             )
             drop_action = menu.addAction("Drop table")
             drop_action.triggered.connect(
-                lambda checked=False: self._run_tree_command(
-                    f"DROP {table_name}"
+                lambda checked=False: self._run_tree_table_command(
+                    "DROP",
+                    table_name,
                 )
             )
         menu.exec(self.database_tree.viewport().mapToGlobal(position))
@@ -530,6 +543,46 @@ class MainWindow(QMainWindow):
             [int(height * 0.65), int(height * 0.35)]
         )
 
+    def _sort_results_table(self, column_index):
+        header = self.results_table.horizontalHeader()
+        if header.sortIndicatorSection() == column_index:
+            order = (
+                Qt.SortOrder.DescendingOrder
+                if header.sortIndicatorOrder() == Qt.SortOrder.AscendingOrder
+                else Qt.SortOrder.AscendingOrder
+            )
+        else:
+            order = Qt.SortOrder.AscendingOrder
+        header.setSortIndicator(column_index, order)
+
+        non_null_rows = []
+        null_rows = []
+        for row_index in range(self.results_table.rowCount()):
+            row_items = [
+                self.results_table.takeItem(row_index, item_column)
+                for item_column in range(self.results_table.columnCount())
+            ]
+            sort_value = row_items[column_index].sort_value
+            if sort_value is None:
+                null_rows.append(row_items)
+            else:
+                non_null_rows.append((sort_value, row_items))
+
+        def sort_key(entry):
+            value = entry[0]
+            return text_sort_key(value) if isinstance(value, str) else value
+
+        non_null_rows.sort(
+            key=sort_key,
+            reverse=order == Qt.SortOrder.DescendingOrder,
+        )
+        sorted_rows = [
+            row_items for _, row_items in non_null_rows
+        ] + null_rows
+        for row_index, row_items in enumerate(sorted_rows):
+            for item_column, item in enumerate(row_items):
+                self.results_table.setItem(row_index, item_column, item)
+
     def _show_table_results(self, result):
         self.results_table.setSortingEnabled(False)
         self.results_table.setColumnCount(len(result.columns) + 1)
@@ -571,7 +624,10 @@ class MainWindow(QMainWindow):
                 f"No rows found in table '{result.table_name}'."
             )
         self.results_stack.setCurrentWidget(self.results_table)
-        self.results_table.setSortingEnabled(True)
+        self.results_table.horizontalHeader().setSortIndicator(
+            -1,
+            Qt.SortOrder.AscendingOrder,
+        )
         self._show_results()
 
     def _show_text_results(self, text):
@@ -581,7 +637,14 @@ class MainWindow(QMainWindow):
         self._show_results()
 
     def _submit_command(self):
-        line = self.command_input.text().strip()
+        raw_line = self.command_input.text()
+        if "\n" in raw_line or "\r" in raw_line:
+            self._append_history(
+                "Error: Enter one MiniDB command at a time.",
+                self.theme_colors["error"],
+            )
+            return
+        line = raw_line.strip()
         self.command_input.clear()
         if not line:
             return
@@ -621,8 +684,7 @@ class MainWindow(QMainWindow):
             and result.error is None
         ):
             self._mark_saved()
-            if result.command == "LOAD":
-                self._remember_database_name()
+            self._remember_database_name()
         else:
             self._update_dirty_state()
         if (

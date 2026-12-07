@@ -1,4 +1,5 @@
 from contextlib import redirect_stdout
+from copy import deepcopy
 from dataclasses import dataclass
 from io import StringIO
 import shlex
@@ -20,6 +21,14 @@ class ShellResult:
     prefix_error: bool = True
     data: object = None
     command: str = ""
+
+
+def _split_shell_words(line):
+    lexer = shlex.shlex(line, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    lexer.escape = ""
+    return list(lexer)
 
 
 def _split_insert_line(line):
@@ -56,7 +65,7 @@ def _split_insert_line(line):
     for index, segment in enumerate(segments):
         if index:
             parts.append(_INSERT_ROW_SEPARATOR)
-        for token in shlex.split(segment):
+        for token in _split_shell_words(segment):
             if token and all(character == "," for character in token):
                 parts.append(_LiteralInsertValue(token))
             else:
@@ -65,7 +74,7 @@ def _split_insert_line(line):
 
 
 def _dispatch_line(db, line, confirm):
-    parts = shlex.split(line)
+    parts = _split_shell_words(line)
     if not parts:
         return ShellResult()
 
@@ -92,7 +101,7 @@ def _dispatch_line(db, line, confirm):
             command=name,
         )
 
-    if name in ("DELETE", "DROP", "LOAD"):
+    if name in ("DELETE", "DROP", "LOAD", "SAVE"):
         data = COMMANDS[name](db, args, confirm=confirm)
     else:
         data = COMMANDS[name](db, args)
@@ -109,7 +118,7 @@ def execute_line(db, line, confirm=None, capture_output=False):
             result = _dispatch_line(db, line, confirm)
     except (MiniDBError, ValueError) as error:
         try:
-            parts = shlex.split(line)
+            parts = _split_shell_words(line)
         except ValueError:
             parts = []
         command = parts[0].upper() if parts else ""
@@ -120,7 +129,38 @@ def execute_line(db, line, confirm=None, capture_output=False):
     return result
 
 
+def _confirm_unsaved_exit(db, saved_snapshot):
+    if db.to_dict() == saved_snapshot:
+        return True, saved_snapshot
+
+    while True:
+        try:
+            choice = input(
+                "Unsaved changes. Save before leaving? "
+                "(y = save, n = discard, c = cancel): "
+            ).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False, saved_snapshot
+
+        if choice == "y":
+            result = execute_line(db, "SAVE")
+            if result.error is not None or result.data is not True:
+                message = result.error or "Could not save database."
+                if result.prefix_error:
+                    message = f"Error: {message}"
+                print(message)
+                return False, saved_snapshot
+            return True, deepcopy(db.to_dict())
+        if choice == "n":
+            return True, saved_snapshot
+        if choice == "c":
+            return False, saved_snapshot
+        print("> invalid input, please type y, n, or c.")
+
+
 def run_shell(db):
+    saved_snapshot = deepcopy(db.to_dict())
     while True:
         try:
             line = input("minidb> ").strip()
@@ -135,5 +175,17 @@ def run_shell(db):
             if result.prefix_error:
                 message = f"Error: {message}"
             print(message)
+        if (
+            result.command in ("LOAD", "SAVE")
+            and result.data is True
+            and result.error is None
+        ):
+            saved_snapshot = deepcopy(db.to_dict())
         if result.action != "continue":
+            can_leave, saved_snapshot = _confirm_unsaved_exit(
+                db,
+                saved_snapshot,
+            )
+            if not can_leave:
+                continue
             return result.action, result.target

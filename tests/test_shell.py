@@ -1,8 +1,13 @@
+import os
+import tempfile
+import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from database import Database
 from shell import execute_line, run_shell
+from storage import load_database, save_database
 from table import TableDisplay
 
 
@@ -21,6 +26,40 @@ class TestShell(unittest.TestCase):
     def test_exit_all_stops_the_program(self):
         with patch("builtins.input", side_effect=["EXIT ALL"]):
             self.assertEqual(run_shell(self.db), ("quit", None))
+
+    def test_exit_warns_about_unsaved_changes_and_can_be_cancelled(self):
+        commands = [
+            "CREATE users id:int",
+            "EXIT",
+            "c",
+            "EXIT ALL",
+            "n",
+        ]
+        with patch("builtins.input", side_effect=commands) as user_input:
+            with patch("builtins.print"):
+                result = run_shell(self.db)
+
+        self.assertEqual(result, ("quit", None))
+        prompts = [
+            call.args[0]
+            for call in user_input.call_args_list
+            if call.args[0].startswith("Unsaved changes")
+        ]
+        self.assertEqual(len(prompts), 2)
+
+    def test_exit_can_save_unsaved_changes_before_switching(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.db.path = os.path.join(directory, "minidb.json")
+            with patch("builtins.input", side_effect=[
+                "CREATE users id:int",
+                "EXIT",
+                "y",
+            ]):
+                with patch("builtins.print"):
+                    result = run_shell(self.db)
+
+            self.assertEqual(result, ("choose", None))
+            self.assertTrue(load_database(self.db.path).table_exist("users"))
 
     def test_invalid_exit_syntax_is_reported(self):
         with patch("builtins.input", side_effect=["EXIT TO", "EXIT ALL"]):
@@ -45,6 +84,21 @@ class TestShell(unittest.TestCase):
             [[1, "Smith, Alex"], [2, "Mia"]],
         )
         self.assertIn("inserted", result.output)
+
+    def test_insert_preserves_backslashes_in_quoted_and_unquoted_values(self):
+        self.db.create_table("paths", [("value", str)])
+
+        result = execute_line(
+            self.db,
+            'INSERT paths C:\\Users\\mehdi, "C:\\Users\\zix"',
+            capture_output=True,
+        )
+
+        self.assertIsNone(result.error)
+        self.assertEqual(
+            self.db.get_table("paths").rows,
+            [[r"C:\Users\mehdi"], [r"C:\Users\zix"]],
+        )
 
     def test_execute_line_returns_command_errors_for_the_gui(self):
         result = execute_line(self.db, "SELECT missing", capture_output=True)
@@ -115,6 +169,25 @@ class TestShell(unittest.TestCase):
         self.assertIn("delete cancelled", result.output)
         self.assertEqual(result.command, "DELETE")
 
+    def test_execute_line_passes_confirmation_to_named_save(self):
+        self.db.create_table("users", [("id", int)])
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Database("archive")
+            target.create_table("existing", [("id", int)])
+            save_database(target, os.path.join(directory, "archive.json"))
+            with patch("commands.DATABASE_DIR", directory):
+                result = execute_line(
+                    self.db,
+                    "SAVE archive",
+                    confirm=lambda prompt: False,
+                    capture_output=True,
+                )
+
+        self.assertFalse(result.data)
+        self.assertIn("save cancelled", result.output)
+        self.assertFalse(self.db.path)
+
     def test_end_of_input_and_keyboard_interrupt_exit_cleanly(self):
         for interruption in (EOFError, KeyboardInterrupt):
             with self.subTest(interruption=interruption):
@@ -141,7 +214,7 @@ class TestShell(unittest.TestCase):
     def test_create_command_dispatches_to_database(self):
         with patch(
             "builtins.input",
-            side_effect=["CREATE users id:int name:str", "EXIT"]
+            side_effect=["CREATE users id:int name:str", "EXIT", "n"]
         ):
             run_shell(self.db)
 
@@ -156,6 +229,7 @@ class TestShell(unittest.TestCase):
                 "INSERT users 1",
                 "ALTER users ADD COLUMN name:str",
                 "EXIT",
+                "n",
             ],
         ):
             run_shell(self.db)
@@ -172,6 +246,7 @@ class TestShell(unittest.TestCase):
                 'INSERT payroll "John Doe" 3000 40',
                 "SELECT payroll",
                 "EXIT",
+                "n",
             ],
         ):
             with patch("builtins.print") as printed:
@@ -193,6 +268,7 @@ class TestShell(unittest.TestCase):
                 "CREATE users name:str age:int id:int",
                 'INSERT users "John, Doe" 25 1001, Mia 22 1002',
                 "EXIT",
+                "n",
             ],
         ):
             run_shell(self.db)
@@ -209,6 +285,7 @@ class TestShell(unittest.TestCase):
                 "CREATE punctuation value:str",
                 'INSERT punctuation ","',
                 "EXIT",
+                "n",
             ],
         ):
             run_shell(self.db)
@@ -226,6 +303,7 @@ class TestShell(unittest.TestCase):
                 "INSERT users 1 John 2500, 2 John 3500, 3 Mia 4200",
                 "SELECT users WHERE name = John",
                 "EXIT",
+                "n",
             ],
         ):
             with patch("builtins.print") as printed:
@@ -253,6 +331,7 @@ class TestShell(unittest.TestCase):
                 'INSERT users 1 "John Doe"',
                 'UPDATE users CELL B1 "Mia Rose"',
                 "EXIT",
+                "n",
             ],
         ):
             run_shell(self.db)
@@ -273,7 +352,7 @@ class TestShell(unittest.TestCase):
         )
 
     def test_commands_are_not_case_sensitive(self):
-        with patch("builtins.input", side_effect=["create users id:int", "EXIT"]):
+        with patch("builtins.input", side_effect=["create users id:int", "EXIT", "n"]):
             run_shell(self.db)
 
         self.assertTrue(self.db.table_exist("users"))

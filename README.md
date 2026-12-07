@@ -332,16 +332,18 @@ Save to the currently selected database file:
 SAVE
 ```
 
-Or save to another named file in `databases/`:
+Save to another named file in `databases/`:
 
 ```text
 SAVE backup
 ```
 
-MiniDB adds `.json` when the filename does not already end in `.json`. Saving
-writes the **whole current in-memory database** to the chosen file; it is not
-an append-only operation. If that file already exists, its previous contents
-are copied to a `.bak` file before it is replaced.
+`SAVE backup` works like **Save As**: it changes the current database's file
+and name to `backup.json`. MiniDB adds `.json` when the filename does not
+already end in `.json`. Saving writes the **whole current in-memory database**
+to the chosen file; it is not an append-only operation. If the target is a
+different existing file, MiniDB asks before replacing it and keeps its
+previous contents in a `.bak` file.
 
 ### `LOAD` — open a saved database
 

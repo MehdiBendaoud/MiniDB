@@ -19,6 +19,7 @@ from commands import (
 )
 from database import Database
 from errors import ColumnError, TableExistsError, TableNotFoundError
+from storage import load_database, save_database
 
 
 class TestCommands(unittest.TestCase):
@@ -141,6 +142,69 @@ class TestCommands(unittest.TestCase):
             [[1, "Alice", 9.5]]
         )
 
+    def test_cmd_insert_treats_null_as_none_for_all_column_types(self):
+        cmd_create(self.db, ["values", "id:int", "name:str", "enabled:bool"])
+
+        cmd_insert(self.db, ["values", "NULL", "null", "NULL"])
+
+        self.assertEqual(
+            self.db.get_table("values").rows,
+            [[None, None, None]],
+        )
+        self.db.get_table("values").insert([None, None, None])
+        self.assertEqual(len(self.db.get_table("values").rows), 2)
+
+    def test_null_conditions_match_null_and_non_null_values(self):
+        cmd_create(self.db, ["values", "name:str"])
+        cmd_insert(self.db, ["values", "NULL"])
+        cmd_insert(self.db, ["values", "MiniDB"])
+
+        with patch("builtins.print"):
+            equal_null = cmd_select(
+                self.db,
+                ["values", "WHERE", "name", "=", "NULL"],
+            )
+            not_equal_null = cmd_select(
+                self.db,
+                ["values", "WHERE", "name", "!=", "NULL"],
+            )
+
+        self.assertEqual(equal_null.rows, ((None,),))
+        self.assertEqual(equal_null.row_numbers, (1,))
+        self.assertEqual(not_equal_null.rows, (("MiniDB",),))
+        self.assertEqual(not_equal_null.row_numbers, (2,))
+
+    def test_null_rejects_ordered_comparisons(self):
+        cmd_create(self.db, ["values", "id:int"])
+
+        with self.assertRaisesRegex(ValueError, "NULL can only"):
+            cmd_select(
+                self.db,
+                ["values", "WHERE", "id", ">", "NULL"],
+            )
+
+    def test_column_letters_work_in_select_where_cell_and_delete(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        table = self.db.get_table("users")
+        table.insert([1, "Ali"])
+        table.insert([2, "Sara"])
+
+        with patch("builtins.print"):
+            projection = cmd_select(self.db, ["users", "WHERE", "B"])
+            condition = cmd_select(
+                self.db,
+                ["users", "WHERE", "B", "=", "Sara"],
+            )
+            cell = cmd_select(self.db, ["users", "CELL", "1", "B"])
+
+        self.assertEqual(projection.columns[0].name, "name")
+        self.assertEqual(projection.rows, (("Ali",), ("Sara",)))
+        self.assertEqual(condition.rows, ((2, "Sara"),))
+        self.assertEqual(cell.rows, (("Ali",),))
+
+        cmd_delete(self.db, ["users", "CELL", "1", "B"])
+        self.assertIsNone(table.rows[0][1])
+
     def test_cmd_insert_parses_boolean_values_explicitly(self):
         cmd_create(self.db, ["flags", "enabled:bool"])
 
@@ -168,6 +232,22 @@ class TestCommands(unittest.TestCase):
                     cmd_insert(self.db, ["measurements", raw_value])
 
         self.assertEqual(self.db.get_table("measurements").rows, [])
+
+    def test_cmd_insert_rejects_integers_outside_signed_64_bit_range(self):
+        cmd_create(self.db, ["integers", "value:int"])
+        minimum = -(2 ** 63)
+        maximum = (2 ** 63) - 1
+        cmd_insert(
+            self.db,
+            ["integers", str(minimum), ",", str(maximum)],
+        )
+
+        self.assertEqual(
+            self.db.get_table("integers").rows,
+            [[minimum], [maximum]],
+        )
+        with self.assertRaisesRegex(ValueError, "signed 64-bit"):
+            cmd_insert(self.db, ["integers", str(maximum + 1)])
 
     def test_update_and_where_share_boolean_and_finite_float_conversion(self):
         cmd_create(self.db, ["flags", "enabled:bool", "score:float"])
@@ -639,6 +719,21 @@ class TestCommands(unittest.TestCase):
             [[2, "Sara"]]
         )
 
+    def test_delete_checks_row_existence_before_confirmation(self):
+        cmd_create(self.db, ["users", "id:int"])
+        self.db.get_table("users").insert([1])
+        confirmation_prompts = []
+
+        with self.assertRaisesRegex(ValueError, "Row 99 does not exist"):
+            cmd_delete(
+                self.db,
+                ["users", "ROW", "99"],
+                confirm=lambda prompt: confirmation_prompts.append(prompt),
+            )
+
+        self.assertEqual(confirmation_prompts, [])
+        self.assertEqual(self.db.get_table("users").rows, [[1]])
+
     def test_cmd_delete_by_condition_removes_matching_rows(self):
         cmd_create(self.db, ["users", "id:int", "age:int"])
         cmd_insert(self.db, ["users", "1", "20"])
@@ -719,6 +814,17 @@ class TestCommands(unittest.TestCase):
 
         self.assertTrue(self.db.table_exist("users"))
 
+    def test_cmd_drop_confirmation_interrupt_cancels(self):
+        cmd_create(self.db, ["users", "id:int"])
+
+        for interruption in (EOFError, KeyboardInterrupt):
+            with self.subTest(interruption=interruption):
+                with patch("builtins.input", side_effect=interruption):
+                    with patch("builtins.print"):
+                        cmd_drop(self.db, ["users"])
+
+                self.assertTrue(self.db.table_exist("users"))
+
     def test_cmd_drop_unknown_table_raises(self):
         with self.assertRaises(TableNotFoundError):
             cmd_drop(self.db, ["missing"])
@@ -781,6 +887,66 @@ class TestSaveLoadCommands(unittest.TestCase):
             cmd_save(self.db, ["backup"])
 
         self.assertTrue(os.path.isfile(os.path.join(database_dir, "backup.json")))
+        self.assertEqual(self.db.name, "backup")
+        self.assertEqual(
+            self.db.path,
+            os.path.join(database_dir, "backup.json"),
+        )
+
+    def test_named_save_cannot_overwrite_another_file_without_confirmation(self):
+        current_path = os.path.join(self.tmp.name, "current.json")
+        precious_path = os.path.join(self.tmp.name, "precious.json")
+        self.db.name = "current"
+        self.db.path = current_path
+        save_database(self.db, current_path)
+
+        precious = Database("precious")
+        precious.create_table("protected", [("id", int)])
+        precious.get_table("protected").insert([99])
+        save_database(precious, precious_path)
+
+        with patch("builtins.print"):
+            result = cmd_save(
+                self.db,
+                [precious_path],
+                confirm=lambda prompt: False,
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(self.db.name, "current")
+        self.assertEqual(self.db.path, current_path)
+        self.assertEqual(
+            load_database(precious_path).get_table("protected").rows,
+            [[99]],
+        )
+
+    def test_named_save_as_confirms_overwrite_and_renames_database(self):
+        current_path = os.path.join(self.tmp.name, "current.json")
+        precious_path = os.path.join(self.tmp.name, "precious.json")
+        self.db.name = "current"
+        self.db.path = current_path
+        save_database(self.db, current_path)
+
+        precious = Database("precious")
+        precious.create_table("protected", [("id", int)])
+        precious.get_table("protected").insert([99])
+        save_database(precious, precious_path)
+
+        with patch("builtins.print"):
+            result = cmd_save(
+                self.db,
+                [precious_path],
+                confirm=lambda prompt: True,
+            )
+
+        saved = load_database(precious_path)
+        backup = load_database(precious_path + ".bak")
+        self.assertTrue(result)
+        self.assertEqual(self.db.name, "precious")
+        self.assertEqual(self.db.path, precious_path)
+        self.assertEqual(saved.name, "precious")
+        self.assertEqual(saved.get_table("users").rows, [[1, "Ali"]])
+        self.assertEqual(backup.get_table("protected").rows, [[99]])
 
     def test_load_without_filename_uses_current_database_file(self):
         path = os.path.join(self.tmp.name, "current.json")
@@ -792,6 +958,21 @@ class TestSaveLoadCommands(unittest.TestCase):
             cmd_load(self.db, [])
 
         self.assertIn("users", self.db.tables)
+
+    def test_load_confirmation_interrupt_preserves_unsaved_changes(self):
+        path = os.path.join(self.tmp.name, "current.json")
+        self.db.path = path
+        cmd_save(self.db, [])
+        self.db.create_table("unsaved", [("id", int)])
+
+        for interruption in (EOFError, KeyboardInterrupt):
+            with self.subTest(interruption=interruption):
+                with patch("builtins.input", side_effect=interruption):
+                    with patch("builtins.print"):
+                        result = cmd_load(self.db, [])
+
+                self.assertFalse(result)
+                self.assertTrue(self.db.table_exist("unsaved"))
 
     def test_load_updates_current_database_file(self):
         source = os.path.join(self.tmp.name, "source.json")
@@ -818,7 +999,7 @@ class TestSaveLoadCommands(unittest.TestCase):
         with patch("builtins.input", return_value="y"):
             cmd_load(self.db, [path])
 
-        self.assertEqual(self.db.name, "minidb")
+        self.assertEqual(self.db.name, "backup")
         self.assertEqual(
             self.db.tables["users"].rows,
             [[1, "Ali"]]
@@ -831,7 +1012,7 @@ class TestSaveLoadCommands(unittest.TestCase):
         with patch("builtins.input", return_value="n"):
             cmd_load(self.db, [path])
 
-        self.assertEqual(self.db.name, "minidb")
+        self.assertEqual(self.db.name, "backup")
         self.assertIn("users", self.db.tables)
 
     def test_cmd_load_rejects_multiple_paths(self):

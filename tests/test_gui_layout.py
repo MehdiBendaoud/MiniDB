@@ -51,6 +51,15 @@ class TestMainWindowLayout(unittest.TestCase):
         self.assertEqual(self.window.refresh_button.text(), "Refresh")
         self.assertEqual(self.window.settings_button.text(), "Settings")
 
+    def test_command_input_height_tracks_large_font_setting(self):
+        self.window.settings.font_size = 24
+        self.window.set_theme("light")
+
+        self.assertGreaterEqual(
+            self.window.command_input.height(),
+            self.window.command_input.fontMetrics().height() + 24,
+        )
+
     def test_window_uses_the_desktop_database_icon(self):
         self.assertFalse(self.window.windowIcon().isNull())
 
@@ -68,6 +77,19 @@ class TestMainWindowLayout(unittest.TestCase):
         self.assertEqual(table_item.text(0), "users")
         self.assertIn("table users created.", self.window.command_history.toPlainText())
         self.assertIn("row [1, 'A, B'] inserted", self.window.command_history.toPlainText())
+
+    def test_multiline_input_is_not_run_as_one_command(self):
+        command = "CREATE users id:int\nINSERT users 1"
+        self.window.command_input.setText(command)
+
+        self.window._submit_command()
+
+        self.assertFalse(self.window.database.table_exist("users"))
+        self.assertEqual(self.window.command_input.text(), command)
+        self.assertIn(
+            "Error: Enter one MiniDB command at a time.",
+            self.window.command_history.toPlainText(),
+        )
 
     def test_drop_command_uses_confirmation_dialog(self):
         self.window.database.create_table("users", [("id", int)])
@@ -169,6 +191,86 @@ class TestMainWindowLayout(unittest.TestCase):
         self.assertEqual(self.window.results_table.item(0, 1).text(), "2")
         self.assertEqual(table.rows, original_rows)
 
+    def test_select_order_by_resets_a_previous_header_sort(self):
+        self.window.database.create_table("scores", [("score", int)])
+        table = self.window.database.get_table("scores")
+        table.insert([1])
+        table.insert([2])
+
+        self.window.command_input.setText("SELECT scores ORDER BY score DESC")
+        self.window._submit_command()
+        self.window.results_table.sortItems(
+            1,
+            Qt.SortOrder.DescendingOrder,
+        )
+
+        self.window.command_input.setText("SELECT scores ORDER BY score ASC")
+        self.window._submit_command()
+
+        self.assertEqual(
+            [
+                self.window.results_table.item(row, 1).text()
+                for row in range(self.window.results_table.rowCount())
+            ],
+            ["1", "2"],
+        )
+
+    def test_header_sort_keeps_null_values_last_in_both_directions(self):
+        self.window.database.create_table("scores", [("score", int)])
+        table = self.window.database.get_table("scores")
+        table.insert([2])
+        table.insert([None])
+        table.insert([1])
+        self.window.command_input.setText("SELECT scores")
+        self.window._submit_command()
+
+        self.window._sort_results_table(1)
+        ascending = [
+            self.window.results_table.item(row, 1).text()
+            for row in range(self.window.results_table.rowCount())
+        ]
+        self.window._sort_results_table(1)
+        descending = [
+            self.window.results_table.item(row, 1).text()
+            for row in range(self.window.results_table.rowCount())
+        ]
+
+        self.assertEqual(ascending, ["1", "2", "NULL"])
+        self.assertEqual(descending, ["2", "1", "NULL"])
+        self.assertEqual(table.rows, [[2], [None], [1]])
+
+    def test_header_sort_uses_accent_insensitive_order(self):
+        self.window.database.create_table("names", [("name", str)])
+        table = self.window.database.get_table("names")
+        table.insert(["Émile"])
+        table.insert(["zed"])
+        self.window.command_input.setText("SELECT names")
+        self.window._submit_command()
+
+        self.window._sort_results_table(1)
+
+        self.assertEqual(
+            [
+                self.window.results_table.item(row, 1).text()
+                for row in range(self.window.results_table.rowCount())
+            ],
+            ["Émile", "zed"],
+        )
+        self.assertEqual(table.rows, [["Émile"], ["zed"]])
+
+    def test_signed_64_bit_integer_renders_in_results(self):
+        self.window.database.create_table("integers", [("value", int)])
+        value = (2 ** 63) - 1
+        self.window.database.get_table("integers").insert([value])
+
+        self.window.command_input.setText("SELECT integers")
+        self.window._submit_command()
+
+        self.assertEqual(
+            self.window.results_table.item(0, 1).text(),
+            str(value),
+        )
+
     def test_help_shows_text_results_and_can_be_closed(self):
         self.window.command_input.setText("HELP SELECT")
         self.window._submit_command()
@@ -204,6 +306,20 @@ class TestMainWindowLayout(unittest.TestCase):
             loaded = load_database(path)
 
         self.assertTrue(loaded.table_exist("users"))
+
+    def test_save_as_updates_database_identity_and_last_database_setting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("commands.DATABASE_DIR", directory):
+                with patch("gui.main_window.save_settings"):
+                    self.window.command_input.setText("SAVE archive")
+                    self.window._submit_command()
+
+            self.assertEqual(self.window.database.name, "archive")
+            self.assertEqual(
+                self.window.database.path,
+                os.path.join(directory, "archive.json"),
+            )
+            self.assertEqual(self.window.settings.last_database, "archive")
 
     def test_autosave_persists_database_after_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -241,6 +357,39 @@ class TestMainWindowLayout(unittest.TestCase):
             self.assertTrue(
                 self.window._confirm_unsaved_changes("switching databases")
             )
+
+    def test_database_switch_resets_the_dirty_indicator(self):
+        self.window.database.create_table("users", [("id", int)])
+        self.window._update_dirty_state()
+        self.assertTrue(self.window.isWindowModified())
+
+        with patch("gui.main_window.save_settings"):
+            self.window._activate_database(Database("archive"))
+
+        self.assertFalse(self.window.isWindowModified())
+        self.assertNotIn("*", self.window.statusBar().currentMessage())
+
+    def test_database_tree_is_expanded_after_refresh(self):
+        self.window.database.create_table("users", [("id", int)])
+        self.window._refresh_database_tree()
+        root = self.window.database_tree.topLevelItem(0)
+
+        self.assertTrue(root.isExpanded())
+        self.assertTrue(root.child(0).isExpanded())
+
+    def test_tree_commands_quote_table_names_with_spaces(self):
+        for operation, command in (
+            ("SELECT", "SELECT 'my table'"),
+            ("DROP", "DROP 'my table'"),
+        ):
+            with self.subTest(operation=operation):
+                with patch.object(self.window, "_run_tree_command") as run:
+                    self.window._run_tree_table_command(
+                        operation,
+                        "my table",
+                    )
+
+                run.assert_called_once_with(command)
 
     def test_exit_to_respects_unsaved_changes_cancel(self):
         self.window.database.create_table("users", [("id", int)])

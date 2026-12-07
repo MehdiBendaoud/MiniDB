@@ -8,7 +8,7 @@ class CommandInput(QPlainTextEdit):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedHeight(40)
+        self.update_height()
         self.setPlaceholderText("Type a MiniDB command...")
         self.setTabChangesFocus(True)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -26,6 +26,9 @@ class CommandInput(QPlainTextEdit):
         self.completer.setFilterMode(Qt.MatchFlag.MatchStartsWith)
         self.completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self.completer.activated.connect(self.insert_completion)
+
+    def update_height(self):
+        self.setFixedHeight(self.fontMetrics().height() + 24)
 
     def text(self):
         return self.toPlainText()
@@ -124,12 +127,7 @@ class CommandInput(QPlainTextEdit):
             event.accept()
             return
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if self.completer.popup().isVisible():
-                completion = self.completer.currentCompletion()
-                if completion:
-                    self.insert_completion(completion)
-            else:
-                self.commandSubmitted.emit()
+            self.commandSubmitted.emit()
             event.accept()
             return
         if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):

@@ -28,6 +28,10 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(table.rows, [])
         self.assertTrue(self.db.table_exist("users"))
 
+    def test_create_table_rejects_empty_name(self):
+        with self.assertRaisesRegex(ValueError, "non-empty"):
+            self.db.create_table("", [("id", int)])
+
     def test_create_duplicate_table_raises(self):
         self.db.create_table("users", [("id", int)])
 
@@ -102,6 +106,20 @@ class TestDatabaseSerialization(unittest.TestCase):
             restored.tables["students"].rows,
             [[1, "Ali"]]
         )
+
+    def test_from_dict_rejects_integers_outside_signed_64_bit_range(self):
+        data = {
+            "name": "database",
+            "tables": {
+                "integers": {
+                    "columns": [["value", "int"]],
+                    "rows": [[2 ** 63]],
+                }
+            },
+        }
+
+        with self.assertRaisesRegex(ValueError, "signed 64-bit"):
+            Database.from_dict(data)
 
     def test_empty_database_round_trip(self):
         empty = Database("empty")

@@ -13,7 +13,7 @@ from database_files import (
 )
 from gui.database_picker import choose_database
 from gui.main_window import MainWindow
-from settings import load_settings, save_settings
+from settings import AppSettings, load_settings, save_settings
 
 
 def _reopen_last_database(settings):
@@ -25,17 +25,40 @@ def _reopen_last_database(settings):
     return open_database(name, filename)
 
 
+def _load_settings_with_fallback():
+    try:
+        return load_settings()
+    except (OSError, ValueError) as error:
+        QMessageBox.warning(None, "Could not load settings", str(error))
+        return AppSettings()
+
+
+def _reopen_last_database_with_fallback(settings):
+    try:
+        return _reopen_last_database(settings)
+    except (OSError, StorageError, ValueError) as error:
+        QMessageBox.warning(None, "Could not reopen database", str(error))
+        return None
+
+
+def _choose_database_with_retry():
+    while True:
+        try:
+            return choose_database()
+        except (StorageError, ValueError) as error:
+            QMessageBox.warning(None, "Could not open database", str(error))
+        except OSError as error:
+            QMessageBox.critical(None, "Could not open database", str(error))
+            return None
+
+
 def main():
     app = QApplication(sys.argv)
     app.setWindowIcon(QIcon(APP_ICON_PATH))
-    try:
-        settings = load_settings()
-        database = _reopen_last_database(settings)
-        if database is None:
-            database = choose_database()
-    except (OSError, StorageError, ValueError) as error:
-        QMessageBox.critical(None, "Could not open database", str(error))
-        return 1
+    settings = _load_settings_with_fallback()
+    database = _reopen_last_database_with_fallback(settings)
+    if database is None:
+        database = _choose_database_with_retry()
     if database is None:
         return 0
 

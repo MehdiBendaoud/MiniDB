@@ -1,6 +1,12 @@
 import os
 
-from errors import TypeMismatchError, TableExistsError, TableNotFoundError, ColumnError
+from errors import (
+    ColumnError,
+    StorageError,
+    TableExistsError,
+    TableNotFoundError,
+    TypeMismatchError,
+)
 from config import (
     TYPES,
     build_condition,
@@ -302,6 +308,10 @@ def cmd_delete(db, args, confirm=None):
     )
     if not valid_syntax:
         raise ValueError(usage)
+    row_index = None
+    if mode == "ROW":
+        row_index = int(args[2])
+        table.get_row(row_index)
     if confirm is not None and not confirm(
         f"> sure you want to delete data from {table.name}? (y/n): "
     ):
@@ -309,7 +319,7 @@ def cmd_delete(db, args, confirm=None):
         return False
 
     if mode == "ROW" and len(args) == 3:
-        removed = table.delete(index = int(args[2]))
+        removed = table.delete(index=row_index)
         print(f"{removed} row(s) deleted")
     elif mode == "CELL" and len(args) == 3:
         table.delete_cell_by_address(args[2])
@@ -358,7 +368,7 @@ def cmd_sort(db, args):
     print(f"--> {count} row(s) sorted by '{args[1]}' ({direction}).")
 
 
-def cmd_save(db, args):
+def cmd_save(db, args, confirm=None):
     if len(args) > 1:
         raise ValueError("Usage: SAVE [file]")
 
@@ -367,8 +377,31 @@ def cmd_save(db, args):
         path += ".json"
     if args and not os.path.dirname(path):
         path = os.path.join(DATABASE_DIR, path)
+    path = os.path.abspath(path)
+    current_path = os.path.abspath(
+        getattr(db, "path", None) or DEFAULT_PATH
+    )
+    is_current_file = os.path.normcase(path) == os.path.normcase(current_path)
 
-    save_database(db, path)
+    if args and not is_current_file and os.path.exists(path):
+        while True:
+            prompt = f"> overwrite existing database file '{path}'? (y/n): "
+            choice = _confirmation_choice(prompt, confirm)
+            if choice == "y":
+                break
+            if choice == "n":
+                print("> save cancelled.")
+                return False
+            print("> invalid input, please type y or n.")
+
+    previous_name = db.name
+    if args and not is_current_file:
+        db.name = os.path.splitext(os.path.basename(path))[0]
+    try:
+        save_database(db, path)
+    except (OSError, StorageError, TypeError, ValueError):
+        db.name = previous_name
+        raise
     db.path = path
     print(f"> {db.name} saved to {path} ({len(db.tables)} table(s)).")
     return True
@@ -377,7 +410,11 @@ def cmd_save(db, args):
 
 def _confirmation_choice(prompt, confirm):
     if confirm is None:
-        return input(prompt).strip().lower()
+        try:
+            return input(prompt).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return "n"
     return "y" if confirm(prompt) else "n"
 
 

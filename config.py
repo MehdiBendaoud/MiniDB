@@ -1,6 +1,5 @@
 import math
 import operator
-from errors import ColumnError
 import os
 
 TYPES = {"int": int, "str": str, "float": float, "bool": bool}
@@ -15,6 +14,9 @@ OPERATORS = {
     ">=": operator.ge,
     "<=": operator.le,
 }
+
+MIN_INTEGER_VALUE = -(2 ** 63)
+MAX_INTEGER_VALUE = (2 ** 63) - 1
 
 DATABASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "databases")
 APP_ICON_PATH = os.path.join(
@@ -43,6 +45,7 @@ HELP = {
             f"Available types: {', '.join(TYPES)}",
             "Units are display-only and can be added to int or float columns.",
             "Boolean values accept true, false, 1, or 0, ignoring case.",
+            "Integer values must fit in the signed 64-bit range.",
             "Float values must be finite; NaN and infinity are rejected.",
         ],
     },
@@ -66,7 +69,8 @@ HELP = {
                      'INSERT students 2 "Mohamed Amine" 21',
                      "INSERT users john 25 1001 , mia 22 1002 , michal 24 1003"],
         "notes": ["Values go in column order; separate rows with commas.",
-                  "Use quotes around text that contains spaces."],
+                  "Use quotes around text that contains spaces.",
+                  "Use NULL to insert a missing value in any column."],
     },
     "UPDATE": {
         "info": "Update cells, rows, columns, or ranges",
@@ -123,6 +127,7 @@ HELP = {
             "Cell addresses use column letters and 1-based row numbers (for example, B2).",
             "Displayed tables show column letters, column names, and row numbers.",
             "CELL also accepts a row number and column name for compatibility.",
+            "Use = NULL or != NULL to test for missing or non-missing values.",
             "Operators: = != > < >= <=",
         ],
     },
@@ -179,7 +184,8 @@ HELP = {
         "examples": ["SAVE", "SAVE backup"],
         "notes": [f"Default folder: {DATABASE_DIR}",
                 "SAVE without a file name uses the current database file.",
-                "Overwrites the file with the current database; previous file is backed up as .bak.",
+                "SAVE <file> changes the current database's file and name.",
+                "Overwriting a different file requires confirmation; the previous file is backed up as .bak.",
                 "The .json extension is added if missing."],
     },
     "LOAD": {
@@ -209,6 +215,11 @@ HELP = {
 
 
 def convert_value(raw_value, column_type):
+    if raw_value is None or (
+        isinstance(raw_value, str) and raw_value.casefold() == "null"
+    ):
+        return None
+
     if column_type is bool:
         if isinstance(raw_value, bool):
             return raw_value
@@ -220,6 +231,8 @@ def convert_value(raw_value, column_type):
         raise ValueError("Expected true, false, 1, or 0 for a boolean value.")
 
     value = column_type(raw_value)
+    if column_type is int and not MIN_INTEGER_VALUE <= value <= MAX_INTEGER_VALUE:
+        raise ValueError("Integer values must fit in the signed 64-bit range.")
     if column_type is float and not math.isfinite(value):
         raise ValueError("Float values must be finite.")
     return value
@@ -230,14 +243,19 @@ def build_condition(table, column, op, raw_value):
     if op not in OPERATORS:
         raise ValueError(f"Unknown operator '{op}'")
     
-    for col_name, col_type in table.columns:
-        if col_name == column:
-            value = convert_value(raw_value, col_type)
-            compare = OPERATORS[op]
-            return lambda row: (
-                row[column] is not None and compare(row[column], value)
-            )
-    raise ColumnError(f"Column '{column}' does not exist.")
+    column_index = table.get_column_index(column)
+    column_name, col_type = table.columns[column_index]
+    value = convert_value(raw_value, col_type)
+    if value is None:
+        if op == "=":
+            return lambda row: row[column_name] is None
+        if op == "!=":
+            return lambda row: row[column_name] is not None
+        raise ValueError("NULL can only be compared using = or !=.")
+    compare = OPERATORS[op]
+    return lambda row: (
+        row[column_name] is not None and compare(row[column_name], value)
+    )
 
 
 import re

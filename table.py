@@ -3,8 +3,17 @@ import math
 import re
 import unicodedata
 
+from config import MAX_INTEGER_VALUE, MIN_INTEGER_VALUE, TYPE_NAMES, TYPES
 from errors import ColumnError, TypeMismatchError
-from config import TYPE_NAMES, TYPES
+
+
+def text_sort_key(value):
+    normalized = unicodedata.normalize("NFD", value.casefold())
+    return "".join(
+        character
+        for character in normalized
+        if not unicodedata.combining(character)
+    )
 
 
 @dataclass(frozen=True)
@@ -55,9 +64,23 @@ class Table:
         if len(row) != len(self.columns):
             raise ColumnError("Row does not match table columns.")
         for i, value in enumerate(row):
-            if not isinstance(value, self.columns[i][1]):
+            column_type = self.columns[i][1]
+            if value is not None and not isinstance(value, column_type):
                 raise TypeMismatchError(f"Expected type {self.columns[i][1].__name__} for column '{self.columns[i][0]}', got {type(value).__name__}.")
-            if self.columns[i][1] is float and not math.isfinite(value):
+            if (
+                value is not None
+                and column_type is int
+                and not MIN_INTEGER_VALUE <= value <= MAX_INTEGER_VALUE
+            ):
+                raise ValueError(
+                    f"Column '{self.columns[i][0]}' must fit in the "
+                    "signed 64-bit integer range."
+                )
+            if (
+                value is not None
+                and column_type is float
+                and not math.isfinite(value)
+            ):
                 raise ValueError(
                     f"Column '{self.columns[i][0]}' must contain finite values."
                 )
@@ -100,7 +123,7 @@ class Table:
 
     def select_with_row_numbers(self, *columns, condition=None):
         selected_indices = (
-            [self._column_index(column) for column in columns]
+            [self.get_column_index(column) for column in columns]
             if columns
             else list(range(len(self.columns)))
         )
@@ -133,12 +156,7 @@ class Table:
         def sort_key(indexed_row):
             value = indexed_row[1][column_index]
             if isinstance(value, str):
-                normalized = unicodedata.normalize("NFD", value.casefold())
-                return "".join(
-                    character
-                    for character in normalized
-                    if not unicodedata.combining(character)
-                )
+                return text_sort_key(value)
             return value
 
         sorted_rows = sorted(
@@ -160,12 +178,12 @@ class Table:
         return self.rows[index - 1][:]
 
     def get_column(self, column):
-        column_index = self._column_index(column)
+        column_index = self.get_column_index(column)
         return [row[column_index] for row in self.rows]
 
     def get_cell(self, row_index, column):
         row = self.get_row(row_index)
-        return row[self._column_index(column)]
+        return row[self.get_column_index(column)]
 
     def get_cell_by_address(self, address):
         row_number, column_index = self.get_cell_coordinates(address)
@@ -233,7 +251,7 @@ class Table:
     
     def delete_cell(self, row_index, column):
         row = self.get_row(row_index)
-        column_index = self._column_index(column)
+        column_index = self.get_column_index(column)
         row[column_index] = None
         self.rows[row_index - 1] = row
         return 1
@@ -357,6 +375,15 @@ class Table:
             )
         if (
             value is not None
+            and self.columns[column_index][1] is int
+            and not MIN_INTEGER_VALUE <= value <= MAX_INTEGER_VALUE
+        ):
+            raise ValueError(
+                f"Column '{self.columns[column_index][0]}' must fit in the "
+                "signed 64-bit integer range."
+            )
+        if (
+            value is not None
             and self.columns[column_index][1] is float
             and not math.isfinite(value)
         ):
@@ -377,19 +404,20 @@ class Table:
         elif len(row_numbers) != len(rows):
             raise ValueError("Row numbers must match the displayed rows.")
 
-        column_names = (
-            [column[0] for column in self.columns]
-            if columns is None
-            else list(columns)
+        expected_column_count = (
+            len(self.columns) if columns is None else len(columns)
         )
         if column_indices is None:
             column_indices = (
                 list(range(len(self.columns)))
                 if columns is None
-                else [self._column_index(column) for column in column_names]
+                else [self.get_column_index(column) for column in columns]
             )
-        elif len(column_indices) != len(column_names):
+        elif len(column_indices) != expected_column_count:
             raise ValueError("Column indices must match the displayed columns.")
+        column_names = [
+            self.columns[index][0] for index in column_indices
+        ]
         result = TableDisplay(
             table_name=self.name,
             columns=tuple(
@@ -548,6 +576,15 @@ class Table:
                         f"Invalid value in row {row_number}, column "
                         f"'{column_name}': expected {column_type.__name__} "
                         f"or NULL."
+                    )
+                if (
+                    column_type is int
+                    and not MIN_INTEGER_VALUE <= value <= MAX_INTEGER_VALUE
+                ):
+                    raise ValueError(
+                        f"Invalid integer in row {row_number}, column "
+                        f"'{column_name}': value is outside the signed "
+                        "64-bit range."
                     )
                 if column_type is float and not math.isfinite(value):
                     raise ValueError(
