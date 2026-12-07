@@ -1,3 +1,5 @@
+import os
+
 from errors import TypeMismatchError, TableExistsError, TableNotFoundError, ColumnError
 from config import (
     TYPES,
@@ -5,6 +7,7 @@ from config import (
     convert_value,
     HELP,
     DEFAULT_PATH,
+    DATABASE_DIR,
     OPERATORS,
 )
 from storage import save_database, load_database
@@ -346,11 +349,14 @@ def cmd_save(db, args):
     if len(args) > 1:
         raise ValueError("Usage: SAVE [file]")
 
-    path = args[0] if args else DEFAULT_PATH
-    if not path.endswith(".json"):
+    path = args[0] if args else getattr(db, "path", None) or DEFAULT_PATH
+    if not path.lower().endswith(".json"):
         path += ".json"
+    if args and not os.path.dirname(path):
+        path = os.path.join(DATABASE_DIR, path)
 
     save_database(db, path)
+    db.path = path
     print(f"> {db.name} saved to {path} ({len(db.tables)} table(s)).")
 
 
@@ -359,9 +365,11 @@ def cmd_load(db, args):
     if len(args) > 1:
         raise ValueError("Usage: LOAD [file]")
 
-    path = args[0] if args else DEFAULT_PATH
-    if not path.endswith(".json"):
+    path = args[0] if args else getattr(db, "path", None) or DEFAULT_PATH
+    if not path.lower().endswith(".json"):
         path += ".json"
+    if args and not os.path.dirname(path):
+        path = os.path.join(DATABASE_DIR, path)
 
     loaded = load_database(path)   
 
@@ -370,6 +378,7 @@ def cmd_load(db, args):
         if choice == "y":
             db.name = loaded.name
             db.tables = loaded.tables
+            db.path = loaded.path
             print(f"> loaded {db.name} from {path} ({len(db.tables)} table(s)).")
             break
         elif choice == "n":

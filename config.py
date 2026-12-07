@@ -16,7 +16,11 @@ OPERATORS = {
     "<=": operator.le,
 }
 
-DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "minidb.json")
+DATABASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "databases")
+DEFAULT_PATH = os.path.join(DATABASE_DIR, "minidb.json")
+LEGACY_DEFAULT_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "minidb.json"
+)
 
 
 HELP = {
@@ -168,7 +172,8 @@ HELP = {
         "info": "Save the database to a JSON file",
         "usage": ["SAVE", "SAVE <file>"],
         "examples": ["SAVE", "SAVE backup"],
-        "notes": [f"Default file: {DEFAULT_PATH}",
+        "notes": [f"Default folder: {DATABASE_DIR}",
+                "SAVE without a file name uses the current database file.",
                 "Overwrites the file with the current database; previous file is backed up as .bak.",
                 "The .json extension is added if missing."],
     },
@@ -176,7 +181,8 @@ HELP = {
         "info": "Load a database from a JSON file",
         "usage": ["LOAD", "LOAD <file>"],
         "examples": ["LOAD", "LOAD backup"],
-        "notes": [f"Default file: {DEFAULT_PATH}",
+        "notes": [f"Default folder: {DATABASE_DIR}",
+                "LOAD without a file name uses the current database file.",
                 "Replaces the current database; unsaved changes are lost."],
     },
     "HELP": {
@@ -185,9 +191,14 @@ HELP = {
         "examples": ["HELP delete"],
     },
     "EXIT": {
-        "info": "Leave the shell",
-        "usage": ["EXIT"],
-        "examples": ["EXIT"],
+        "info": "Return to database selection, switch databases, or quit MiniDB",
+        "usage": ["EXIT", "EXIT TO <db name>", "EXIT ALL"],
+        "examples": ["EXIT", "EXIT TO archive", "EXIT ALL"],
+        "notes": [
+            "EXIT returns to the database chooser.",
+            "EXIT TO opens an existing database or asks before creating it.",
+            "EXIT ALL closes the program.",
+        ],
     },
 }
 

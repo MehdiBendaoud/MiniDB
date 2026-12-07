@@ -56,13 +56,23 @@ def run_shell(db):
             line = input("minidb> ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
-            break
+            return "quit", None
         if not line:
             continue
-        if line.upper() == "EXIT":
-            break
         try:
             parts = shlex.split(line)
+            if not parts:
+                continue
+            name, args = parts[0].upper(), parts[1:]
+            if name == "EXIT":
+                if not args:
+                    return "choose", None
+                if len(args) == 1 and args[0].upper() == "ALL":
+                    return "quit", None
+                if len(args) == 2 and args[0].upper() == "TO":
+                    return "switch", args[1]
+                print("Error: Usage: EXIT [TO <db name>|ALL]")
+                continue
             if parts[0].upper() == "INSERT":
                 parts = _split_insert_line(line)
             name, args = parts[0].upper(), parts[1:]

@@ -34,7 +34,9 @@ def load_database(path):
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return Database.from_dict(data)
+        db = Database.from_dict(data)
+        db.path = path
+        return db
     except FileNotFoundError:
         raise StorageError(f"File '{path}' does not exist.")
     except (AttributeError, KeyError, TypeError, ValueError) as e:

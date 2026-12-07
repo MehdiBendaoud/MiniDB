@@ -6,6 +6,7 @@ class Database:
     def __init__(self, name):
             self.name = name
             self.tables = {}
+            self.path = None
             
     def table_exist(self, name):
         return name in self.tables

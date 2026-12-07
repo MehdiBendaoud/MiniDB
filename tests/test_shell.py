@@ -11,7 +11,23 @@ class TestShell(unittest.TestCase):
 
     def test_exit_stops_shell(self):
         with patch("builtins.input", side_effect=["EXIT"]):
-            run_shell(self.db)
+            self.assertEqual(run_shell(self.db), ("choose", None))
+
+    def test_exit_to_returns_target_database(self):
+        with patch("builtins.input", side_effect=['EXIT TO "sales db"']):
+            self.assertEqual(run_shell(self.db), ("switch", "sales db"))
+
+    def test_exit_all_stops_the_program(self):
+        with patch("builtins.input", side_effect=["EXIT ALL"]):
+            self.assertEqual(run_shell(self.db), ("quit", None))
+
+    def test_invalid_exit_syntax_is_reported(self):
+        with patch("builtins.input", side_effect=["EXIT TO", "EXIT ALL"]):
+            with patch("builtins.print") as printed:
+                action = run_shell(self.db)
+
+        self.assertEqual(action, ("quit", None))
+        printed.assert_called_once_with("Error: Usage: EXIT [TO <db name>|ALL]")
 
     def test_end_of_input_and_keyboard_interrupt_exit_cleanly(self):
         for interruption in (EOFError, KeyboardInterrupt):

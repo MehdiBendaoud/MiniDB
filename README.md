@@ -38,12 +38,13 @@ Open a terminal in the project folder and run:
 python main.py
 ```
 
-If the default `minidb.json` file exists, MiniDB loads it automatically and
-prints the path it loaded. Otherwise, it starts with an empty database named
-`minidb`.
+At startup, enter a database file name, with or without the `.json` extension.
+MiniDB loads that file if it exists in `databases/`; otherwise, it creates and
+saves a new empty database there before opening the command prompt. The folder
+is created automatically. If you choose `minidb` and the older root-level
+`minidb.json` exists, MiniDB imports it into `databases/minidb.json`.
 
-The default save file is `minidb.json` in the project folder. Use `EXIT` to
-leave the command prompt.
+Use `EXIT` to leave the command prompt.
 
 ## Commands
 
@@ -302,13 +303,13 @@ Answer `y` to confirm or `n` to cancel.
 
 ### `SAVE` — save the current database
 
-Save to the default file:
+Save to the currently selected database file:
 
 ```text
 SAVE
 ```
 
-Or save to a named file:
+Or save to another named file in `databases/`:
 
 ```text
 SAVE backup
@@ -321,7 +322,7 @@ are copied to a `.bak` file before it is replaced.
 
 ### `LOAD` — open a saved database
 
-Load the default file, or specify another file:
+Load the current database file, or specify another file:
 
 ```text
 LOAD
@@ -329,10 +330,11 @@ LOAD backup
 ```
 
 Loading asks for confirmation because it replaces the database currently in
-memory. Any unsaved changes in memory are lost if you confirm. A named file such
-as `backup.json` is not loaded automatically at startup; use `LOAD backup` to
-open it. MiniDB validates the database structure, row lengths, and column value
-types. Invalid files are rejected with an error instead of being loaded.
+memory. Any unsaved changes in memory are lost if you confirm. A named file
+such as `backup.json` is not loaded automatically at startup; use `LOAD backup`
+to open it. After loading, `SAVE` without a name saves back to that file.
+MiniDB validates the database structure, row lengths, and column value types.
+Invalid files are rejected with an error instead of being loaded.
 
 ### `HELP` — see command help
 
@@ -344,11 +346,19 @@ HELP INSERT
 `HELP` lists commands. `HELP` followed by a command name shows its usage and
 examples.
 
-### `EXIT` — leave MiniDB
+### `EXIT` — return, switch databases, or quit
 
 ```text
 EXIT
+EXIT TO archive
+EXIT ALL
 ```
+
+`EXIT` returns to the database chooser. `EXIT TO archive` switches directly to
+an existing database; if it does not exist, MiniDB asks before creating it.
+Declining keeps you in the current database. Use quotes for names containing
+spaces, for example `EXIT TO "sales archive"`. `EXIT ALL` closes the program.
+Switching databases does not save changes automatically; use `SAVE` first.
 
 ## Saving and loading: a typical session
 
@@ -360,8 +370,8 @@ SAVE
 EXIT
 ```
 
-When MiniDB starts again, it loads the default file if it exists. You can then
-continue with the saved tables and rows:
+When MiniDB starts again, choose the same database file to continue with the
+saved tables and rows:
 
 ```text
 INSERT students 3 Omar 21
@@ -380,17 +390,17 @@ first two rows, provided the database was loaded from the save file first.
 ├── commands.py    # Implements CREATE, ALTER, INSERT, UPDATE, SELECT, SORT, DELETE, DROP, SAVE, LOAD, HELP
 ├── database.py    # Database and table collection behavior
 ├── table.py       # Table columns, row validation/access, selection, deletion, display
-├── config.py      # Supported types, operators, help text, and default file path
+├── config.py      # Supported types, operators, help text, and database folder
 ├── storage.py     # JSON serialization and file save/load operations
 ├── errors.py      # MiniDB-specific exception classes
-├── minidb.json    # Default database file, created/updated when saved
+├── databases/     # Selected JSON databases, created at runtime
 ├── tests/         # Automated unit tests
 └── notes/         # Learning notes
 ```
 
-The default database file and its backup are local data files, not Python source
-code. The repository's `.gitignore` excludes `minidb.json`, temporary save
-files, and `.bak` files.
+Database files and their backups are local data, not Python source code. The
+repository's `.gitignore` excludes the `databases/` folder, the legacy
+root-level `minidb.json`, temporary save files, and `.bak` files.
 
 ## Run the tests
 

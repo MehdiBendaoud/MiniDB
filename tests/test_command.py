@@ -765,6 +765,46 @@ class TestSaveLoadCommands(unittest.TestCase):
 
         self.assertTrue(os.path.exists(path + ".json"))
 
+    def test_save_without_filename_uses_current_database_file(self):
+        path = os.path.join(self.tmp.name, "current.json")
+        self.db.path = path
+
+        cmd_save(self.db, [])
+
+        self.assertTrue(os.path.exists(path))
+
+    def test_named_save_uses_database_folder(self):
+        database_dir = os.path.join(self.tmp.name, "databases")
+        os.makedirs(database_dir)
+
+        with patch("commands.DATABASE_DIR", database_dir):
+            cmd_save(self.db, ["backup"])
+
+        self.assertTrue(os.path.isfile(os.path.join(database_dir, "backup.json")))
+
+    def test_load_without_filename_uses_current_database_file(self):
+        path = os.path.join(self.tmp.name, "current.json")
+        self.db.path = path
+        cmd_save(self.db, [])
+        self.db.tables.clear()
+
+        with patch("builtins.input", return_value="y"):
+            cmd_load(self.db, [])
+
+        self.assertIn("users", self.db.tables)
+
+    def test_load_updates_current_database_file(self):
+        source = os.path.join(self.tmp.name, "source.json")
+        selected = os.path.join(self.tmp.name, "selected.json")
+        self.db.path = source
+        cmd_save(self.db, [selected])
+        self.db.path = source
+
+        with patch("builtins.input", return_value="y"):
+            cmd_load(self.db, [selected])
+
+        self.assertEqual(self.db.path, selected)
+
     def test_cmd_save_rejects_multiple_paths(self):
         with self.assertRaises(ValueError):
             cmd_save(self.db, ["one", "two"])
