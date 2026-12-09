@@ -46,11 +46,11 @@ class Database:
     def table_exist(self, name):
         return name in self.tables
     
-    def create_table(self, name, columns, units=None):
+    def create_table(self, name, columns, units=None, constraints=None):
         if not isinstance(name, str) or not name:
             raise ValueError("Table names must be non-empty text.")
         if not self.table_exist(name):
-            table = Table(name, columns, units)
+            table = Table(name, columns, units, constraints)
             self.tables[name] = table
         
         else: raise TableExistsError("error : table already exist.")

@@ -42,14 +42,28 @@ def cmd_create(db, args):
 
     columns = []
     units = {}
+    constraints = {}
     name = args[0]
 
-    for arg in args[1:]:
+    index = 1
+    while index < len(args):
+        arg = args[index]
         data_name, column_type, unit = _parse_column_definition(arg)
         if unit is not None:
             units[data_name] = unit
         columns.append((data_name, column_type))
-    db.create_table(name, columns, units)
+        index += 1
+        if index < len(args) and args[index].upper() == "UNIQUE":
+            constraints[data_name] = "UNIQUE"
+            index += 1
+        elif (
+            index + 1 < len(args)
+            and args[index].upper() == "PRIMARY"
+            and args[index + 1].upper() == "KEY"
+        ):
+            constraints[data_name] = "PRIMARY KEY"
+            index += 2
+    db.create_table(name, columns, units, constraints)
     print(f"--> table {name} created.")
 
 
@@ -83,13 +97,34 @@ def _parse_column_definition(arg):
 
 
 def cmd_alter(db, args):
-    usage = "Usage: ALTER <table> ADD COLUMN <column[(unit)]:type>"
-    if len(args) != 4 or args[1].upper() != "ADD" or args[2].upper() != "COLUMN":
+    usage = (
+        "Usage: ALTER <table> ADD COLUMN <column[(unit)]:type> "
+        "[UNIQUE | PRIMARY KEY]"
+    )
+    if (
+        len(args) not in (4, 5, 6)
+        or args[1].upper() != "ADD"
+        or args[2].upper() != "COLUMN"
+    ):
         raise ValueError(usage)
 
     column_name, column_type, unit = _parse_column_definition(args[3])
     table = db.get_table(args[0])
     table.add_column(column_name, column_type, unit)
+    try:
+        if len(args) == 5 and args[4].upper() == "UNIQUE":
+            table.set_column_constraint(column_name, "UNIQUE")
+        elif (
+            len(args) == 6
+            and args[4].upper() == "PRIMARY"
+            and args[5].upper() == "KEY"
+        ):
+            table.set_column_constraint(column_name, "PRIMARY KEY")
+        elif len(args) >= 5:
+            raise ValueError(usage)
+    except (ValueError, ColumnError):
+        table.delete_columns(column_name)
+        raise
     print(f"--> column '{column_name}' added to table '{table.name}'.")
 
 

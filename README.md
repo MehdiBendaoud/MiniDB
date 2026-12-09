@@ -90,6 +90,18 @@ CREATE students id:int name:str age:int
 CREATE payroll name:str salary($):float bonus(%):int
 ```
 
+Column constraints can follow a column definition:
+
+```text
+CREATE users id:int PRIMARY KEY name:str UNIQUE
+ALTER users ADD COLUMN email:str UNIQUE
+```
+
+`UNIQUE` prevents duplicate non-NULL values and allows multiple NULL values.
+`PRIMARY KEY` prevents duplicates and NULL values. A table may contain only
+one primary key. Constraints are included in saved JSON files; older JSON
+files without constraint metadata still load normally.
+
 Supported column types:
 
 | Type | Python value |

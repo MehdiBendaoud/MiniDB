@@ -34,7 +34,7 @@ class TableDisplay:
 
 
 class Table:
-    def __init__(self, name, columns, units=None):
+    def __init__(self, name, columns, units=None, constraints=None):
         self.name = name
         column_names = [column_name for column_name, _ in columns]
         if len(set(column_names)) != len(column_names):
@@ -44,6 +44,17 @@ class Table:
             raise TypeError("Column units must be a dictionary.")
         self.units = {} if units is None else dict(units)
         self.rows = []
+        self.constraints = {}
+        if constraints is not None:
+            if not isinstance(constraints, dict):
+                raise ValueError("Column constraints must be a dictionary.")
+            for column, constraint in constraints.items():
+                normalized = str(constraint).upper()
+                if normalized not in ("UNIQUE", "PRIMARY KEY"):
+                    raise ValueError(
+                        f"Unknown constraint '{constraint}' for column '{column}'."
+                    )
+                self.set_column_constraint(column, normalized)
 
         for column, suffix in self.units.items():
             try:
@@ -84,7 +95,45 @@ class Table:
                 raise ValueError(
                     f"Column '{self.columns[i][0]}' must contain finite values."
                 )
+        candidate_rows = [list(existing) for existing in self.rows] + [list(row)]
+        self._validate_constraints(candidate_rows)
         self.rows.append(row)
+
+    def set_column_constraint(self, column, constraint):
+        column_index = self.get_column_index(column)
+        constraint = constraint.upper()
+        if constraint not in ("UNIQUE", "PRIMARY KEY"):
+            raise ValueError(
+                f"Unknown constraint '{constraint}' for column '{column}'."
+            )
+        if constraint == "PRIMARY KEY":
+            existing = [
+                name for name, value in self.constraints.items()
+                if value == "PRIMARY KEY" and name != column
+            ]
+            if existing:
+                raise ValueError("A table can have only one PRIMARY KEY.")
+        self.constraints[column] = constraint
+        self._validate_constraints(self.rows)
+
+    def _validate_constraints(self, rows):
+        for column_name, constraint in self.constraints.items():
+            column_index = self.get_column_index(column_name)
+            seen = set()
+            for row in rows:
+                value = row[column_index]
+                if constraint == "PRIMARY KEY" and value is None:
+                    raise ValueError(
+                        f"Primary key column '{column_name}' cannot be NULL."
+                    )
+                if value is None:
+                    continue
+                if value in seen:
+                    raise ValueError(
+                        f"Duplicate value for {constraint} column "
+                        f"'{column_name}': '{value}'."
+                    )
+                seen.add(value)
         
         
 
@@ -291,6 +340,11 @@ class Table:
             for column, suffix in self.units.items()
             if column in remaining_columns
         }
+        self.constraints = {
+            column: constraint
+            for column, constraint in self.constraints.items()
+            if column in remaining_columns
+        }
         return len(column_indices)
 
     def update_cell(self, row_index, column, value):
@@ -346,6 +400,7 @@ class Table:
     def _apply_cell_updates(self, updates):
         updates = list(updates)
         staged_rows = {}
+        original_rows = [list(row) for row in self.rows]
 
         for row_number, column_index, value in updates:
             if not 1 <= row_number <= len(self.rows):
@@ -361,6 +416,12 @@ class Table:
 
         for row_index, row in staged_rows.items():
             self.rows[row_index] = row
+        try:
+            self._validate_constraints(self.rows)
+        except (ValueError, ColumnError):
+            for row_index, row in staged_rows.items():
+                self.rows[row_index] = list(original_rows[row_index])
+            raise
         return len(updates)
 
     def _validate_updated_value(self, column_index, value):
@@ -533,6 +594,8 @@ class Table:
         }
         if self.units:
             data["units"] = dict(self.units)
+        if self.constraints:
+            data["constraints"] = dict(self.constraints)
         return data
         
     @classmethod
@@ -557,7 +620,12 @@ class Table:
         if len({column_name for column_name, _ in columns}) != len(columns):
             raise ValueError("Column names must be unique.")
 
-        table = cls(name, columns, data.get("units"))
+        table = cls(
+            name,
+            columns,
+            data.get("units"),
+            data.get("constraints"),
+        )
         rows = data.get("rows")
         if not isinstance(rows, list):
             raise ValueError("Table rows must be a list.")
@@ -592,5 +660,6 @@ class Table:
                         f"column '{column_name}'."
                     )
         table.rows = [list(row) for row in rows]
+        table._validate_constraints(table.rows)
         return table
         

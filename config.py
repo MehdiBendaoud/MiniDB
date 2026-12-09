@@ -40,6 +40,7 @@ HELP = {
         "examples": [
             "CREATE students id:int name:str age:int",
             "CREATE payroll name:str salary($):float bonus(%):int",
+            "CREATE users id:int PRIMARY KEY name:str UNIQUE",
         ],
         "notes": [
             f"Available types: {', '.join(TYPES)}",
@@ -47,11 +48,16 @@ HELP = {
             "Boolean values accept true, false, 1, or 0, ignoring case.",
             "Integer values must fit in the signed 64-bit range.",
             "Float values must be finite; NaN and infinity are rejected.",
+            "Append UNIQUE or PRIMARY KEY to a column definition.",
         ],
     },
     "ALTER": {
         "info": "Add a column to an existing table",
-        "usage": ["ALTER <table> ADD COLUMN <column[(unit)]:type>"],
+        "usage": [
+            "ALTER <table> ADD COLUMN <column[(unit)]:type>",
+            "ALTER <table> ADD COLUMN <column[(unit)]:type> UNIQUE",
+            "ALTER <table> ADD COLUMN <column[(unit)]:type> PRIMARY KEY",
+        ],
         "examples": [
             "ALTER students ADD COLUMN email:str",
             "ALTER payroll ADD COLUMN bonus(%):int",

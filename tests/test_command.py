@@ -46,6 +46,65 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(table.name, "users")
         self.assertEqual(table.columns, [("id", int), ("name", str)])
 
+    def test_primary_key_and_unique_constraints_reject_duplicates_and_null_primary(self):
+        cmd_create(
+            self.db,
+            ["users", "id:int", "PRIMARY", "KEY", "name:str", "UNIQUE"],
+        )
+
+        table = self.db.get_table("users")
+        table.insert([1, "Ali"])
+        with self.assertRaisesRegex(ValueError, "Duplicate value"):
+            table.insert([1, "Ali"])
+        with self.assertRaisesRegex(ValueError, "cannot be NULL"):
+            table.insert([None, "Sara"])
+
+        table.insert([2, None])
+        with self.assertRaisesRegex(ValueError, "Duplicate value"):
+            table.update_cell(2, "name", "Ali")
+
+        self.assertEqual(table.rows, [[1, "Ali"], [2, None]])
+
+    def test_primary_key_constraint_is_saved_in_json_and_old_format_loads(self):
+        cmd_create(
+            self.db,
+            ["users", "id:int", "PRIMARY", "KEY", "name:str", "UNIQUE"],
+        )
+        table = self.db.get_table("users")
+        table.insert([9223372036854775807, "Ali"])
+
+        data = self.db.to_dict()
+        self.assertEqual(
+            data["tables"]["users"]["constraints"],
+            {"id": "PRIMARY KEY", "name": "UNIQUE"},
+        )
+        restored = Database.from_dict(data)
+        self.assertEqual(
+            restored.get_table("users").rows,
+            [[9223372036854775807, "Ali"]],
+        )
+
+        old_data = {
+            "name": "old",
+            "tables": {
+                "users": {
+                    "columns": [["id", "int"]],
+                    "rows": [[1]],
+                }
+            },
+        }
+        old = Database.from_dict(old_data)
+        self.assertFalse(old.get_table("users").constraints)
+
+    def test_alter_supports_unique_and_primary_key_constraints(self):
+        cmd_create(self.db, ["users", "id:int"])
+        cmd_alter(
+            self.db,
+            ["users", "ADD", "COLUMN", "email:str", "UNIQUE"],
+        )
+        table = self.db.get_table("users")
+        self.assertEqual(table.constraints, {"email": "UNIQUE"})
+
     def test_cmd_create_stores_numeric_column_units_as_display_metadata(self):
         cmd_create(
             self.db,
