@@ -819,6 +819,85 @@ class TestCommands(unittest.TestCase):
                 self.db, ["payroll", "ORDER", "BY", "salary", "SIDEWAYS"]
             )
 
+    def test_select_aggregates_ignore_null_and_support_huge_numbers(self):
+        cmd_create(
+            self.db,
+            ["sales", "category name:str", "amount:int"],
+        )
+        table = self.db.get_table("sales")
+        table.insert(["food", 9223372036854775807])
+        table.insert(["food", None])
+        table.insert(["books", 2])
+
+        count = cmd_select(self.db, ["sales", "COUNT(*)"])
+        self.assertEqual(count.rows, ((3,),))
+        self.assertEqual(count.columns[0].name, "COUNT(*)")
+
+        amount_count = cmd_select(self.db, ["sales", "COUNT(amount)"])
+        self.assertEqual(amount_count.rows, ((2,),))
+
+        total = cmd_select(self.db, ["sales", "SUM(amount)"])
+        self.assertEqual(total.rows, ((9223372036854775809,),))
+
+        average = cmd_select(self.db, ["sales", "AVG(amount)"])
+        self.assertEqual(
+            average.rows,
+            ((4611686018427387904.5,),),
+        )
+
+        minimum = cmd_select(self.db, ["sales", "MIN(amount)"])
+        maximum = cmd_select(self.db, ["sales", "MAX(amount)"])
+        self.assertEqual(minimum.rows, ((2,),))
+        self.assertEqual(maximum.rows, ((9223372036854775807,),))
+
+    def test_select_group_by_returns_one_row_per_group_with_aggregates(self):
+        cmd_create(
+            self.db,
+            ["sales", "category name:str", "amount:int"],
+        )
+        table = self.db.get_table("sales")
+        table.insert(["food", 10])
+        table.insert(["food", None])
+        table.insert(["books", 5])
+
+        result = cmd_select(
+            self.db,
+            ["sales", "COUNT(*)", "SUM(amount)", "GROUP", "BY",
+             "category name"],
+        )
+
+        self.assertEqual(
+            [column.name for column in result.columns],
+            ["category name", "COUNT(*)", "SUM(amount)"],
+        )
+        self.assertEqual(
+            result.rows,
+            (("food", 2, 10), ("books", 1, 5)),
+        )
+
+    def test_select_aggregate_with_where_and_empty_table(self):
+        cmd_create(self.db, ["sales", "category:str", "amount:int"])
+        filtered = cmd_select(
+            self.db,
+            ["sales", "COUNT(*)", "WHERE", "category", "=", "food"],
+        )
+        self.assertEqual(filtered.rows, ((0,),))
+
+        empty_sum = cmd_select(self.db, ["sales", "SUM(amount)"])
+        empty_min = cmd_select(self.db, ["sales", "MIN(amount)"])
+        self.assertEqual(empty_sum.rows, ((None,),))
+        self.assertEqual(empty_min.rows, ((None,),))
+
+    def test_select_aggregate_rejects_bad_column_and_bad_numeric_type(self):
+        cmd_create(self.db, ["users", "name:str", "amount:int"])
+        table = self.db.get_table("users")
+        table.insert(["John", 10])
+
+        with self.assertRaisesRegex(ColumnError, "does not exist"):
+            cmd_select(self.db, ["users", "SUM(missing)"])
+        with self.assertRaisesRegex(ValueError, "numeric"):
+            cmd_select(self.db, ["users", "SUM(name)"])
+
     def test_cmd_select_wrong_argument_count_raises(self):
         with self.assertRaises(ValueError):
             cmd_select(self.db, [])

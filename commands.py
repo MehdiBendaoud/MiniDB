@@ -1,6 +1,7 @@
 import os
 import csv
 import math
+import re
 
 from errors import (
     ColumnError,
@@ -21,6 +22,7 @@ from config import (
     MAX_INTEGER_VALUE,
 )
 from storage import save_database, load_database
+from table import DisplayColumn, TableDisplay
 
 
 _INSERT_ROW_SEPARATOR = object()
@@ -252,6 +254,71 @@ def cmd_update(db, args):
         raise ValueError(usage)
 
 
+AGGREGATE_NAMES = {"COUNT", "SUM", "AVG", "MIN", "MAX"}
+
+
+def _parse_aggregate_expression(expression):
+    match = re.fullmatch(r"([A-Za-z]+)\s*\(\s*([^()]*)\s*\)", expression)
+    if match is None:
+        return None
+    function, column = match.groups()
+    function = function.upper()
+    column = column.strip()
+    if function not in AGGREGATE_NAMES:
+        return None
+    if column == "" or (column == "*" and function != "COUNT"):
+        raise ValueError(
+            f"{function} requires a column name"
+            if column == ""
+            else f"{function}(*) is only supported by COUNT"
+        )
+    return function, column
+
+
+def _aggregate_label(expression):
+    function, column = _parse_aggregate_expression(expression)
+    return f"{function}({column})"
+
+
+def _aggregate_value(table, function, column, row_dicts):
+    if function == "COUNT":
+        if column == "*":
+            return len(row_dicts)
+        table.get_column_index(column)
+        return sum(
+            table._as_dict(row)[column] is not None
+            for row in row_dicts
+        )
+
+    table.get_column_index(column)
+    values = [
+        table._as_dict(row)[column]
+        for row in row_dicts
+        if table._as_dict(row)[column] is not None
+    ]
+    if not values:
+        return None
+
+    column_type = table.columns[table.get_column_index(column)][1]
+    if function in ("SUM", "AVG"):
+        if column_type not in (int, float) or any(
+            isinstance(value, bool) for value in values
+        ):
+            raise ValueError(
+                f"{function} requires a numeric column; '{column}' is "
+                f"{column_type.__name__}."
+            )
+    if function == "SUM":
+        return sum(values)
+    if function == "AVG":
+        return sum(values) / len(values)
+    if function == "MIN":
+        return min(values)
+    if function == "MAX":
+        return max(values)
+    raise ValueError(f"Unknown aggregate '{function}'.")
+
+
 # table select command methode to convert row into real row to select table from database.
 def cmd_select(db, args):
     usage = (
@@ -263,6 +330,134 @@ def cmd_select(db, args):
         raise ValueError(usage)
 
     table = db.get_table(args[0])
+    upper_args = [arg.upper() for arg in args]
+    aggregate_tokens = [
+        arg for arg in args[1:]
+        if _parse_aggregate_expression(arg) is not None
+    ]
+    if "GROUP" in upper_args or aggregate_tokens:
+        working = args[1:]
+        where_index = next(
+            (index for index, arg in enumerate(working)
+             if arg.upper() == "WHERE"),
+            None,
+        )
+        condition = None
+        if where_index is not None:
+            where_selection = working[where_index + 1:]
+            if len(where_selection) != 3 or where_selection[1] not in OPERATORS:
+                raise ValueError(
+                    "Aggregate WHERE must use "
+                    "<column> <operator> <value>."
+                )
+            condition = build_condition(
+                table,
+                where_selection[0],
+                where_selection[1],
+                where_selection[2],
+            )
+            working = working[:where_index]
+
+        group_index = next(
+            (index for index, arg in enumerate(working)
+             if arg.upper() == "GROUP"),
+            None,
+        )
+        group_columns = []
+        aggregate_expressions = [
+            arg for arg in working
+            if _parse_aggregate_expression(arg) is not None
+        ]
+        if group_index is not None:
+            if (
+                group_index + 1 >= len(working)
+                or working[group_index + 1].upper() != "BY"
+            ):
+                raise ValueError("Use GROUP BY <column>.")
+            group_columns = []
+            for arg in working[group_index + 2:]:
+                parsed = _parse_aggregate_expression(arg)
+                if parsed is not None:
+                    break
+                group_columns.append(arg)
+        if not group_columns and not aggregate_expressions:
+            raise ValueError(
+                "Use COUNT(*), SUM(<column>), AVG(<column>), "
+                "MIN(<column>), MAX(<column>), or GROUP BY."
+            )
+
+        filtered_rows, filtered_numbers = table.select_with_row_numbers(
+            condition=condition
+        )
+        full_filtered_rows = [
+            table.rows[row_number - 1]
+            for row_number in filtered_numbers
+        ]
+
+        if not group_columns:
+            output_names = [
+                _aggregate_label(expression)
+                for expression in aggregate_expressions
+            ]
+            values = []
+            for expression in aggregate_expressions:
+                function, column = _parse_aggregate_expression(expression)
+                values.append(
+                    _aggregate_value(
+                        table,
+                        function,
+                        column,
+                        full_filtered_rows,
+                    )
+                )
+            return table.display_custom(
+                output_names,
+                [values] if aggregate_expressions else [],
+                [1] if aggregate_expressions else [],
+            )
+
+        group_indices = [
+            table.get_column_index(column)
+            for column in group_columns
+        ]
+        groups = {}
+        for row_number, row in zip(filtered_numbers, full_filtered_rows):
+            key = tuple(row[index] for index in group_indices)
+            if key not in groups:
+                groups[key] = []
+            groups[key].append(row)
+
+        output_names = list(group_columns) + [
+            _aggregate_label(expression)
+            for expression in aggregate_expressions
+        ]
+        output_rows = []
+        output_numbers = []
+        for group_key, rows in groups.items():
+            output_row = list(group_key)
+            for expression in aggregate_expressions:
+                function, column = _parse_aggregate_expression(expression)
+                output_row.append(
+                    _aggregate_value(table, function, column, rows)
+                )
+            output_rows.append(output_row)
+            output_numbers.append(
+                next(
+                    row_number
+                    for row_number, row in zip(
+                        filtered_numbers,
+                        full_filtered_rows,
+                    )
+                    if tuple(row[index] for index in group_indices)
+                    == group_key
+                )
+            )
+        return table.display_custom(
+            output_names,
+            output_rows,
+            output_numbers,
+        )
+
     if len(args) == 1:
         return table.display()
 

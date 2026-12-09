@@ -281,6 +281,25 @@ SELECT users CELL 2 salary
 
 Filtering only displays results; it does not change or delete the stored rows.
 
+### Aggregate queries
+
+Use `COUNT`, `SUM`, `AVG`, `MIN`, or `MAX` in `SELECT`:
+
+```text
+SELECT sales COUNT(*)
+SELECT sales COUNT(amount)
+SELECT sales SUM(amount)
+SELECT sales AVG(amount)
+SELECT sales MIN(amount)
+SELECT sales MAX(amount)
+SELECT sales COUNT(*) GROUP BY category
+SELECT sales SUM(amount) WHERE category = food
+```
+
+Aggregates ignore `NULL` values. `COUNT(*)` counts every row, including rows
+with NULL cells. `SUM` and `AVG` require numeric columns. `SUM`, `AVG`, `MIN`,
+and `MAX` return `NULL` for an empty or all-NULL input.
+
 ### `EXPORT` — write a table to CSV
 
 ```text

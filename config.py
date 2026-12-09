@@ -123,6 +123,13 @@ HELP = {
             "SELECT users CELL B2",
             "SELECT users CELL 2 salary",
             "SELECT payroll ORDER BY salary DESC",
+            "SELECT sales COUNT(*)",
+            "SELECT sales SUM(amount)",
+            "SELECT sales AVG(amount)",
+            "SELECT sales MIN(amount)",
+            "SELECT sales MAX(amount)",
+            "SELECT sales GROUP BY category",
+            "SELECT sales COUNT(*) GROUP BY category",
         ],
         "notes": [
             "WHERE followed by column names displays those columns for every row.",
@@ -135,6 +142,8 @@ HELP = {
             "CELL also accepts a row number and column name for compatibility.",
             "Use = NULL or != NULL to test for missing or non-missing values.",
             "Operators: = != > < >= <=",
+            "Aggregates ignore NULL values; COUNT(*) counts all rows.",
+            "SUM and AVG require numeric columns; GROUP BY is used with aggregate expressions.",
         ],
     },
     "EXPORT": {

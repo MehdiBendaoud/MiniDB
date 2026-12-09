@@ -454,6 +454,76 @@ class Table:
             )
     
     
+    def display_custom(self, column_names, rows, row_numbers=None):
+        rows = [list(row) for row in rows]
+        if row_numbers is None:
+            row_numbers = list(range(1, len(rows) + 1))
+        if len(row_numbers) != len(rows):
+            raise ValueError("Row numbers must match the displayed rows.")
+
+        def output_type(index):
+            values = [
+                row[index]
+                for row in rows
+                if row[index] is not None
+            ]
+            if not values:
+                return str
+            value = values[0]
+            if isinstance(value, bool):
+                return bool
+            if isinstance(value, int):
+                return int
+            if isinstance(value, float):
+                return float
+            return str
+
+        result = TableDisplay(
+            table_name=self.name,
+            columns=tuple(
+                DisplayColumn(
+                    index=index,
+                    label=self._column_label(index),
+                    name=name,
+                    column_type=output_type(index),
+                )
+                for index, name in enumerate(column_names)
+            ),
+            rows=tuple(tuple(row) for row in rows),
+            row_numbers=tuple(row_numbers),
+        )
+
+        headers = list(column_names)
+        if not rows:
+            print(f"Table: {self.name}")
+            print("0 row(s)")
+            return result
+
+        text_rows = [
+            ["NULL" if value is None else str(value) for value in row]
+            for row in rows
+        ]
+        widths = [len(header) for header in headers]
+        for row in text_rows:
+            for index, value in enumerate(row):
+                widths[index] = max(widths[index], len(value))
+
+        print(f"Table: {self.name}")
+        print("+" + "+".join("-" * (width + 2) for width in widths) + "+")
+        print("| " + " | ".join(
+            header.ljust(width)
+            for header, width in zip(headers, widths)
+        ) + " |")
+        print("+" + "+".join("-" * (width + 2) for width in widths) + "+")
+        for text_row in text_rows:
+            print("| " + " | ".join(
+                value.ljust(width)
+                for value, width in zip(text_row, widths)
+            ) + " |")
+        print("+" + "+".join("-" * (width + 2) for width in widths) + "+")
+        print(f"{len(rows)} row(s)")
+        return result
+
    
     def display(
         self, rows=None, columns=None, row_numbers=None, column_indices=None
