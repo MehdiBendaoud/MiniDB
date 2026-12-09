@@ -320,6 +320,9 @@ class MainWindow(QMainWindow):
         self.results_table.horizontalHeader().sectionClicked.connect(
             self._sort_results_table
         )
+        self.results_table.itemDoubleClicked.connect(
+            self._edit_result_cell
+        )
         self.results_stack.addWidget(self.results_table)
 
         self.results_text = QTextBrowser()
@@ -599,6 +602,8 @@ class MainWindow(QMainWindow):
                 self.results_table.setItem(row_index, item_column, item)
 
     def _show_table_results(self, result):
+        self._result_table_name = result.table_name
+        self._result_columns = tuple(result.columns)
         self.results_table.setSortingEnabled(False)
         self.results_table.setColumnCount(len(result.columns) + 1)
         self.results_table.setRowCount(len(result.rows))
@@ -651,6 +656,77 @@ class MainWindow(QMainWindow):
         self.results_summary.clear()
         self._show_results()
 
+    def _edit_result_cell(self, item):
+        row = item.row()
+        column = item.column()
+        if column == 0:
+            return
+        if not hasattr(self, "_result_columns"):
+            return
+
+        row_item = self.results_table.item(row, 0)
+        if row_item is None:
+            return
+        try:
+            row_number = int(row_item.text())
+        except ValueError:
+            return
+
+        column_data = self._result_columns[column - 1]
+        current = "NULL" if item.sort_value is None else str(item.sort_value)
+        value, accepted = QInputDialog.getText(
+            self,
+            "Edit cell",
+            f"{column_data.name} (row {row_number}):",
+            text=current,
+        )
+        if not accepted:
+            return
+
+        table_name = shlex.quote(self._result_table_name)
+        column_name = shlex.quote(column_data.name)
+        raw_value = shlex.quote(value.strip())
+        line = f"UPDATE {table_name} CELL {row_number} {column_name} {raw_value}"
+        self.command_input.add_to_history(line)
+        self._append_history(
+            f"minidb> {line}",
+            self.theme_colors["command"],
+        )
+        result = execute_line(
+            self.database,
+            line,
+            confirm=self._confirm_command,
+            capture_output=True,
+        )
+        self._append_history(
+            result.output,
+            self.theme_colors["success"],
+        )
+        if result.error is not None:
+            message = result.error
+            if result.prefix_error:
+                message = f"Error: {message}"
+            self._append_history(message, self.theme_colors["error"])
+            return
+
+        last_command = getattr(self, "_last_select_command", None)
+        if last_command:
+            refresh = execute_line(
+                self.database,
+                last_command,
+                confirm=self._confirm_command,
+                capture_output=True,
+            )
+            if isinstance(refresh.data, TableDisplay):
+                self._show_table_results(refresh.data)
+            elif refresh.error is not None:
+                self._append_history(
+                    refresh.error,
+                    self.theme_colors["error"],
+                )
+        self._refresh_database_tree()
+        self._update_dirty_state()
+
     def _submit_command(self):
         raw_line = self.command_input.text()
         if "\n" in raw_line or "\r" in raw_line:
@@ -666,6 +742,8 @@ class MainWindow(QMainWindow):
 
         self.command_input.add_to_history(line)
         command_name = line.split(maxsplit=1)[0].upper()
+        if command_name == "SELECT":
+            self._last_select_command = line
         self._append_history(f"minidb> {line}", self.theme_colors["command"])
         confirm = self._confirm_command
         if (

@@ -56,6 +56,10 @@ Theme, font size, delete/drop confirmations, and startup behavior can be
 configured in Settings. Changes are saved with `Ctrl+S`; autosave is optional.
 Desktop preferences are stored locally in the ignored `settings.json` file.
 
+In the desktop results grid, double-click a value to edit it. The editor
+reuses the `UPDATE CELL` command and its type validation, then refreshes the
+grid and the unsaved-change marker. `NULL` clears a cell.
+
 On Windows, create a desktop shortcut that launches the GUI without a terminal
 window by running this from the project folder:
 

@@ -59,6 +59,80 @@ class TestMainWindowLayout(unittest.TestCase):
         self.window.redo_action.trigger()
         self.assertTrue(self.window.database.table_exist("users"))
 
+    def test_double_click_edits_cell_and_refreshes_results(self):
+        self.window.database.create_table(
+            "users",
+            [("id", int), ("full name", str)],
+        )
+        table = self.window.database.get_table("users")
+        table.insert([1, "John Doe"])
+        self.window.command_input.setText("SELECT users")
+        self.window._submit_command()
+
+        item = self.window.results_table.item(0, 2)
+        with patch(
+            "gui.main_window.QInputDialog.getText",
+            return_value=("Mia Rose", True),
+        ):
+            self.window._edit_result_cell(item)
+
+        self.assertEqual(table.rows, [[1, "Mia Rose"]])
+        self.assertEqual(
+            self.window.results_table.item(0, 2).text(),
+            "Mia Rose",
+        )
+        self.assertTrue(self.window._is_dirty)
+
+    def test_double_click_accepts_null_and_huge_integer(self):
+        self.window.database.create_table(
+            "measurements",
+            [("id", int), ("note", str)],
+        )
+        table = self.window.database.get_table("measurements")
+        table.insert([9223372036854775807, "original"])
+        self.window.command_input.setText("SELECT measurements")
+        self.window._submit_command()
+
+        id_item = self.window.results_table.item(0, 1)
+        with patch(
+            "gui.main_window.QInputDialog.getText",
+            return_value=("9223372036854775807", True),
+        ):
+            self.window._edit_result_cell(id_item)
+        note_item = self.window.results_table.item(0, 2)
+        with patch(
+            "gui.main_window.QInputDialog.getText",
+            return_value=("NULL", True),
+        ):
+            self.window._edit_result_cell(note_item)
+
+        self.assertEqual(
+            table.rows,
+            [[9223372036854775807, None]],
+        )
+
+    def test_double_click_reuses_validation_and_handles_empty_results(self):
+        self.window.database.create_table(
+            "users",
+            [("id", int)],
+        )
+        self.window.command_input.setText("SELECT users")
+        self.window._submit_command()
+        self.assertEqual(self.window.results_table.rowCount(), 0)
+
+        table = self.window.database.get_table("users")
+        table.insert([1])
+        self.window.command_input.setText("SELECT users")
+        self.window._submit_command()
+        item = self.window.results_table.item(0, 1)
+        with patch(
+            "gui.main_window.QInputDialog.getText",
+            return_value=("not-an-int", True),
+        ):
+            self.window._edit_result_cell(item)
+
+        self.assertEqual(table.rows, [[1]])
+
     def test_command_input_height_tracks_large_font_setting(self):
         self.window.settings.font_size = 24
         self.window.set_theme("light")
