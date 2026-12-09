@@ -265,6 +265,29 @@ SELECT users CELL 2 salary
 
 Filtering only displays results; it does not change or delete the stored rows.
 
+### `EXPORT` — write a table to CSV
+
+```text
+EXPORT students
+EXPORT "sales archive" "sales export"
+```
+
+The first row contains the column names. Empty/NULL values are written as
+empty cells, and values containing commas or quotes are escaped by Python's
+`csv` module. Exported files are placed in `databases/` when no folder is given.
+
+### `IMPORT` — read a CSV table
+
+```text
+IMPORT students.csv
+IMPORT "new students.csv" "student archive"
+```
+
+The first row must contain column names. Empty cells become `NULL`. For a new
+table, column types are detected as integer, float, boolean, or text. Importing
+into an existing table requires the header names to match its schema in order.
+Invalid paths, headers, row widths, and values are reported as errors.
+
 ### `SORT` — reorder the table's rows
 
 Unlike `SELECT ... ORDER BY`, the `SORT` command changes the row order in the

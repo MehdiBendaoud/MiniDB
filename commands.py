@@ -1,4 +1,6 @@
 import os
+import csv
+import math
 
 from errors import (
     ColumnError,
@@ -15,6 +17,8 @@ from config import (
     DEFAULT_PATH,
     DATABASE_DIR,
     OPERATORS,
+    MIN_INTEGER_VALUE,
+    MAX_INTEGER_VALUE,
 )
 from storage import save_database, load_database
 
@@ -390,6 +394,178 @@ def cmd_sort(db, args):
     print(f"--> {count} row(s) sorted by '{args[1]}' ({direction}).")
 
 
+def _resolve_csv_path(file_name, default_name=None):
+    path = file_name or default_name
+    if not path:
+        raise ValueError("A CSV file name is required.")
+    if not path.lower().endswith(".csv"):
+        path += ".csv"
+    if not os.path.dirname(path):
+        path = os.path.join(DATABASE_DIR, path)
+    return os.path.abspath(path)
+
+
+def cmd_export(db, args):
+    if len(args) not in (1, 2):
+        raise ValueError("Usage: EXPORT <table> [file]")
+
+    table = db.get_table(args[0])
+    path = _resolve_csv_path(
+        args[1] if len(args) == 2 else f"{table.name}.csv"
+    )
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(path, "w", encoding="utf-8", newline="") as csv_file:
+            writer = csv.writer(csv_file)
+            writer.writerow([name for name, _ in table.columns])
+            for row in table.rows:
+                writer.writerow([
+                    "" if value is None else value
+                    for value in row
+                ])
+    except (OSError, csv.Error) as error:
+        raise ValueError(
+            f"Could not export '{table.name}' to '{path}': {error}"
+        ) from error
+    print(f"--> table '{table.name}' exported to {path}.")
+    return path
+
+
+def _detect_csv_type(values):
+    nonempty = [value for value in values if value != ""]
+    if not nonempty:
+        return str
+
+    boolean_values = {"true", "false", "1", "0"}
+    has_boolean_word = any(
+        value.strip().casefold() in ("true", "false")
+        for value in nonempty
+    )
+    if has_boolean_word and all(
+        value.strip().casefold() in boolean_values
+        for value in nonempty
+    ):
+        return bool
+
+    integer_values = True
+    for value in nonempty:
+        try:
+            parsed = int(value.strip())
+            if not MIN_INTEGER_VALUE <= parsed <= MAX_INTEGER_VALUE:
+                return str
+        except (TypeError, ValueError):
+            integer_values = False
+            break
+    if integer_values:
+        return int
+
+    float_values = True
+    for value in nonempty:
+        try:
+            parsed = float(value.strip())
+            if not math.isfinite(parsed):
+                float_values = False
+                break
+        except (TypeError, ValueError):
+            float_values = False
+            break
+    if float_values:
+        return float
+    return str
+
+
+def cmd_import(db, args):
+    if len(args) not in (1, 2):
+        raise ValueError("Usage: IMPORT <file> [table]")
+
+    import_name = args[0]
+    if not os.path.dirname(import_name):
+        candidate = os.path.abspath(import_name)
+        database_candidate = os.path.join(DATABASE_DIR, import_name)
+        if not os.path.exists(candidate) and os.path.exists(database_candidate):
+            candidate = database_candidate
+        import_name = candidate
+    path = os.path.abspath(import_name)
+    if not path.lower().endswith(".csv"):
+        path += ".csv"
+
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as csv_file:
+            reader = csv.reader(csv_file)
+            try:
+                header = next(reader)
+            except StopIteration:
+                raise ValueError(f"CSV file '{path}' is empty.")
+            rows = list(reader)
+    except (OSError, UnicodeDecodeError, csv.Error) as error:
+        raise ValueError(f"Could not import CSV file '{path}': {error}") from error
+
+    if not header or any(not name.strip() for name in header):
+        raise ValueError("CSV header must contain one non-empty name per column.")
+    header = [name.strip() for name in header]
+    if len(set(header)) != len(header):
+        raise ValueError("CSV header contains duplicate column names.")
+
+    table_name = args[1] if len(args) == 2 else os.path.splitext(
+        os.path.basename(path)
+    )[0]
+    table_name = table_name.strip()
+    if not table_name:
+        raise ValueError("Imported table name must be non-empty text.")
+
+    if db.table_exist(table_name):
+        table = db.get_table(table_name)
+        existing_names = [name for name, _ in table.columns]
+        if header != existing_names:
+            raise ValueError(
+                "CSV header must match the existing table columns in order: "
+                + ", ".join(existing_names)
+            )
+        columns = table.columns
+    else:
+        columns = [
+            (name, _detect_csv_type([
+                row[index] if index < len(row) else ""
+                for row in rows
+            ]))
+            for index, name in enumerate(header)
+        ]
+        table = None
+
+    converted_rows = []
+    for row_number, row in enumerate(rows, start=2):
+        if len(row) != len(header):
+            raise ValueError(
+                f"CSV row {row_number} has {len(row)} values; "
+                f"expected {len(header)}."
+            )
+        converted = []
+        for (column_name, column_type), raw_value in zip(columns, row):
+            if raw_value == "":
+                converted.append(None)
+                continue
+            try:
+                converted.append(convert_value(raw_value, column_type))
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Invalid value in CSV row {row_number}, "
+                    f"column '{column_name}': {error}"
+                ) from error
+        converted_rows.append(converted)
+
+    if table is None:
+        db.create_table(table_name, columns)
+        table = db.get_table(table_name)
+
+    for row in converted_rows:
+        table.insert(row)
+    print(
+        f"--> imported {len(converted_rows)} row(s) into "
+        f"table '{table_name}' from {path}."
+    )
+    return len(converted_rows)
+
+
 def cmd_save(db, args, confirm=None):
     if len(args) > 1:
         raise ValueError("Usage: SAVE [file]")
@@ -528,6 +704,8 @@ COMMANDS = {
     "UPDATE": cmd_update,
     "SELECT": cmd_select,
     "SORT": cmd_sort,
+    "EXPORT": cmd_export,
+    "IMPORT": cmd_import,
     "DELETE": cmd_delete,
     "DROP"  : cmd_drop,
     "HELP"  : cmd_help,

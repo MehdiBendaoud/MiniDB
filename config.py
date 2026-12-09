@@ -131,6 +131,33 @@ HELP = {
             "Operators: = != > < >= <=",
         ],
     },
+    "EXPORT": {
+        "info": "Export a table to a CSV file",
+        "usage": ["EXPORT <table> [file]"],
+        "examples": [
+            "EXPORT students",
+            'EXPORT "sales archive" "sales export"',
+        ],
+        "notes": [
+            "The first CSV row contains column names.",
+            "NULL values are exported as empty cells.",
+            "Without a file name, the table name is used in the databases folder.",
+        ],
+    },
+    "IMPORT": {
+        "info": "Import a CSV file into a table",
+        "usage": ["IMPORT <file> [table]"],
+        "examples": [
+            "IMPORT students.csv",
+            'IMPORT "new students.csv" "student archive"',
+        ],
+        "notes": [
+            "The first row must contain column names.",
+            "A new table's column types are detected from the CSV values.",
+            "An existing table requires the CSV header to match its columns in order.",
+            "Empty cells become NULL.",
+        ],
+    },
     "SORT": {
         "info": "Reorder a table's rows by a column",
         "usage": ["SORT <table> <column> [ASC|DESC]"],

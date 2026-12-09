@@ -1,4 +1,5 @@
 import os
+import csv
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -9,7 +10,9 @@ from commands import (
     cmd_create,
     cmd_delete,
     cmd_drop,
+    cmd_export,
     cmd_help,
+    cmd_import,
     cmd_insert,
     cmd_load,
     cmd_save,
@@ -31,7 +34,8 @@ class TestCommands(unittest.TestCase):
             set(COMMANDS),
             {
                 "CREATE", "ALTER", "INSERT", "UPDATE", "SELECT",
-                "SORT", "DELETE", "DROP", "HELP", "SAVE", "LOAD",
+                "SORT", "EXPORT", "IMPORT", "DELETE", "DROP",
+                "HELP", "SAVE", "LOAD",
             }
         )
 
@@ -351,6 +355,125 @@ class TestCommands(unittest.TestCase):
     def test_cmd_insert_missing_table_raises(self):
         with self.assertRaises(TableNotFoundError):
             cmd_insert(self.db, ["missing", "1"])
+
+    def test_csv_export_quotes_names_and_null_values(self):
+        cmd_create(
+            self.db,
+            ["sales archive", "customer name:str", "amount:int"],
+        )
+        table = self.db.get_table("sales archive")
+        table.insert(["Smith, Alex", None])
+        table.insert(["Mohamed Amine", 9223372036854775807])
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "sales export.csv")
+            result = cmd_export(
+                self.db,
+                ["sales archive", path],
+            )
+            self.assertEqual(result, os.path.abspath(path))
+            with open(path, "r", encoding="utf-8", newline="") as csv_file:
+                rows = list(csv.reader(csv_file))
+
+        self.assertEqual(
+            rows,
+            [
+                ["customer name", "amount"],
+                ["Smith, Alex", ""],
+                ["Mohamed Amine", "9223372036854775807"],
+            ],
+        )
+
+    def test_csv_import_detects_types_nulls_and_names_with_spaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "student archive.csv")
+            with open(path, "w", encoding="utf-8", newline="") as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(["id", "full name", "score"])
+                writer.writerow(["1", "John, Doe", ""])
+                writer.writerow(["2", "Mia Rose", "95.5"])
+
+            count = cmd_import(
+                self.db,
+                [path, "student archive"],
+            )
+
+        table = self.db.get_table("student archive")
+        self.assertEqual(count, 2)
+        self.assertEqual(
+            table.columns,
+            [("id", int), ("full name", str), ("score", float)],
+        )
+        self.assertEqual(
+            table.rows,
+            [[1, "John, Doe", None], [2, "Mia Rose", 95.5]],
+        )
+
+    def test_csv_import_existing_table_preserves_schema_and_supports_empty_table(self):
+        cmd_create(self.db, ["events", "id:int", "message:str"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "events.csv")
+            with open(path, "w", encoding="utf-8", newline="") as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(["id", "message"])
+
+            count = cmd_import(self.db, [path, "events"])
+
+        self.assertEqual(count, 0)
+        self.assertEqual(self.db.get_table("events").rows, [])
+
+    def test_csv_import_existing_table_rejects_bad_header_and_row_count(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        with tempfile.TemporaryDirectory() as directory:
+            bad_header = os.path.join(directory, "bad_header.csv")
+            with open(bad_header, "w", encoding="utf-8", newline="") as csv_file:
+                csv.writer(csv_file).writerow(["name", "id"])
+            with self.assertRaises(ValueError):
+                cmd_import(self.db, [bad_header, "users"])
+
+            bad_row = os.path.join(directory, "bad_row.csv")
+            with open(bad_row, "w", encoding="utf-8", newline="") as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(["id", "name"])
+                writer.writerow(["1"])
+            with self.assertRaises(ValueError):
+                cmd_import(self.db, [bad_row, "users"])
+
+        self.assertEqual(self.db.get_table("users").rows, [])
+
+    def test_csv_import_rejects_bad_type_and_huge_integer(self):
+        cmd_create(self.db, ["users", "id:int", "name:str"])
+        cmd_create(self.db, ["huge table", "id:int"])
+        with tempfile.TemporaryDirectory() as directory:
+            bad_type = os.path.join(directory, "bad_type.csv")
+            with open(bad_type, "w", encoding="utf-8", newline="") as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(["id", "name"])
+                writer.writerow(["not-an-id", "John"])
+            with self.assertRaises(ValueError):
+                cmd_import(self.db, [bad_type, "users"])
+
+            huge = os.path.join(directory, "huge.csv")
+            with open(huge, "w", encoding="utf-8", newline="") as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(["id"])
+                writer.writerow(["9223372036854775808"])
+            with self.assertRaises(ValueError):
+                cmd_import(self.db, [huge, "huge table"])
+
+    def test_csv_import_rejects_empty_or_duplicate_header(self):
+        with tempfile.TemporaryDirectory() as directory:
+            empty = os.path.join(directory, "empty.csv")
+            open(empty, "w", encoding="utf-8").close()
+            with self.assertRaises(ValueError):
+                cmd_import(self.db, [empty])
+
+            duplicate = os.path.join(directory, "duplicate.csv")
+            with open(duplicate, "w", encoding="utf-8", newline="") as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(["id", "id"])
+            with self.assertRaises(ValueError):
+                cmd_import(self.db, [duplicate])
 
     def test_cmd_insert_wrong_value_count_raises(self):
         cmd_create(self.db, ["users", "id:int", "name:str"])
