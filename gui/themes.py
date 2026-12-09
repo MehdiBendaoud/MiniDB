@@ -99,4 +99,40 @@ def build_stylesheet(colors, font_size=10):
         QSplitter::handle {{
             background: {colors["splitter"]};
         }}
+        QScrollBar:vertical {{
+            background: {colors["panel"]};
+            width: 12px;
+            margin: 0px;
+            border: none;
+        }}
+        QScrollBar::handle:vertical {{
+            background: {colors["border"]};
+            min-height: 24px;
+            border-radius: 5px;
+        }}
+        QScrollBar::handle:vertical:hover {{
+            background: {colors["muted"]};
+        }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+            height: 0px;
+            background: transparent;
+        }}
+        QScrollBar:horizontal {{
+            background: {colors["panel"]};
+            height: 12px;
+            margin: 0px;
+            border: none;
+        }}
+        QScrollBar::handle:horizontal {{
+            background: {colors["border"]};
+            min-width: 24px;
+            border-radius: 5px;
+        }}
+        QScrollBar::handle:horizontal:hover {{
+            background: {colors["muted"]};
+        }}
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
+            width: 0px;
+            background: transparent;
+        }}
     """

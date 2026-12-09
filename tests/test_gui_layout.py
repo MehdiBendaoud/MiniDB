@@ -12,6 +12,7 @@ from unittest.mock import patch
 from database import Database
 from gui.main_window import MainWindow
 from gui.settings_dialog import SettingsDialog
+from gui.themes import THEMES, build_stylesheet
 from settings import AppSettings
 from storage import load_database, save_database
 
@@ -50,6 +51,14 @@ class TestMainWindowLayout(unittest.TestCase):
         self.assertEqual(self.window.new_table_button.text(), "New table")
         self.assertEqual(self.window.refresh_button.text(), "Refresh")
         self.assertEqual(self.window.settings_button.text(), "Settings")
+
+    def test_scrollbar_styles_exist_for_both_themes(self):
+        for theme, colors in THEMES.items():
+            with self.subTest(theme=theme):
+                stylesheet = build_stylesheet(colors)
+                self.assertIn("QScrollBar:vertical", stylesheet)
+                self.assertIn("QScrollBar:horizontal", stylesheet)
+                self.assertIn(colors["border"], stylesheet)
 
     def test_undo_and_redo_actions_restore_gui_database_changes(self):
         self.window.command_input.setText("CREATE users id:int")

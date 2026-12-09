@@ -8,6 +8,9 @@ It is a learning project and is **not finished**. It is not intended to replace
 a production database. You can create tables, add and inspect rows, delete
 data, and save or load databases using JSON files.
 
+<!-- Screenshot placeholder: add a MiniDB desktop application screenshot here
+     (suggested file: assets/minidb-desktop.png). -->
+
 ## What it can do
 
 - Create databases and tables with named, typed columns.
@@ -33,7 +36,7 @@ data, and save or load databases using JSON files.
   `python -m pip install -r requirements.txt`.
 - The terminal application uses only Python's standard library.
 
-## Run MiniDB
+## How to run
 
 The terminal version remains available from a terminal in the project folder:
 
