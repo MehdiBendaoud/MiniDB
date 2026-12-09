@@ -85,6 +85,24 @@ def _dispatch_line(db, line, confirm):
     if name == "INSERT":
         parts = _split_insert_line(line)
         name, args = parts[0].upper(), parts[1:]
+    if name == "UNDO":
+        if args:
+            return ShellResult(error="Usage: UNDO", command=name)
+        changed = db.undo()
+        if changed:
+            print("--> undo complete.")
+        else:
+            print("--> nothing to undo.")
+        return ShellResult(data=changed, command=name)
+    if name == "REDO":
+        if args:
+            return ShellResult(error="Usage: REDO", command=name)
+        changed = db.redo()
+        if changed:
+            print("--> redo complete.")
+        else:
+            print("--> nothing to redo.")
+        return ShellResult(data=changed, command=name)
     if name not in COMMANDS:
         return ShellResult(
             error=f"Unknown command: {name}",
@@ -101,6 +119,15 @@ def _dispatch_line(db, line, confirm):
 
 def execute_line(db, line, confirm=None, capture_output=False):
     output = StringIO() if capture_output else None
+    mutating_commands = {
+        "CREATE", "ALTER", "INSERT", "UPDATE", "SELECT", "SORT",
+        "DELETE", "DROP", "LOAD", "IMPORT",
+    }
+    try:
+        command_name = _split_shell_words(line)[0].upper()
+    except (ValueError, IndexError):
+        command_name = ""
+    before = deepcopy(db.to_dict()) if command_name in mutating_commands else None
     try:
         if capture_output:
             with redirect_stdout(output):
@@ -114,6 +141,8 @@ def execute_line(db, line, confirm=None, capture_output=False):
             parts = []
         command = parts[0].upper() if parts else ""
         result = ShellResult(error=str(error), command=command)
+    if before is not None and result.error is None:
+        db.record_mutation(before)
 
     if output is not None:
         result.output = output.getvalue()

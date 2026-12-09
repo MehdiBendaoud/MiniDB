@@ -151,6 +151,30 @@ class MainWindow(QMainWindow):
         )
         self.addAction(self.save_action)
 
+        self.undo_action = QAction("Undo", self)
+        self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
+        self.undo_action.setShortcutContext(
+            Qt.ShortcutContext.WindowShortcut
+        )
+        self.undo_action.triggered.connect(
+            lambda checked=False: self._run_history_command("UNDO")
+        )
+        self.addAction(self.undo_action)
+
+        self.redo_action = QAction("Redo", self)
+        self.redo_action.setShortcut(QKeySequence.StandardKey.Redo)
+        self.redo_action.setShortcutContext(
+            Qt.ShortcutContext.WindowShortcut
+        )
+        self.redo_action.triggered.connect(
+            lambda checked=False: self._run_history_command("REDO")
+        )
+        self.addAction(self.redo_action)
+
+    def _run_history_command(self, command):
+        self.command_input.setText(command)
+        self._submit_command()
+
     def set_theme(self, theme, persist=False):
         if theme not in THEMES:
             raise ValueError(f"Unknown theme: {theme}")
@@ -417,8 +441,9 @@ class MainWindow(QMainWindow):
         candidates = set(COMMANDS)
         candidates.update(
             ("WHERE", "ROW", "CELL", "COLUMN", "RANGE", "KEY", "ORDER",
-             "BY", "ASC", "DESC", "ADD", "TO", "ALL", "NULL", "true",
-             "false", "int", "str", "float", "bool")
+             "BY", "ASC", "DESC", "ADD", "TO", "ALL", "NULL", "UNDO",
+             "REDO", "true", "false", "int", "str", "float", "bool",
+             "EXPORT", "IMPORT")
         )
         for table in self.database.tables.values():
             candidates.add(table.name)

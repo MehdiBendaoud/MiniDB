@@ -19,6 +19,39 @@ class TestShell(unittest.TestCase):
         with patch("builtins.input", side_effect=["EXIT"]):
             self.assertEqual(run_shell(self.db), ("choose", None))
 
+    def test_undo_redo_commands_restore_table_mutations(self):
+        execute_line(self.db, "CREATE users id:int")
+        execute_line(self.db, "INSERT users 9223372036854775807")
+
+        undone = execute_line(self.db, "UNDO")
+        self.assertTrue(undone.data)
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [],
+        )
+
+        redone = execute_line(self.db, "REDO")
+        self.assertTrue(redone.data)
+        self.assertEqual(
+            self.db.get_table("users").rows,
+            [[9223372036854775807]],
+        )
+
+    def test_empty_undo_and_redo_report_no_change(self):
+        undone = execute_line(self.db, "UNDO")
+        redone = execute_line(self.db, "REDO")
+
+        self.assertFalse(undone.data)
+        self.assertFalse(redone.data)
+
+    def test_new_mutation_clears_redo_history(self):
+        execute_line(self.db, "CREATE users id:int")
+        execute_line(self.db, "UNDO")
+        execute_line(self.db, "CREATE courses code:str")
+
+        redone = execute_line(self.db, "REDO")
+        self.assertFalse(redone.data)
+
     def test_exit_to_returns_target_database(self):
         with patch("builtins.input", side_effect=['EXIT TO "sales db"']):
             self.assertEqual(run_shell(self.db), ("switch", "sales db"))

@@ -223,6 +223,18 @@ HELP = {
                 "LOAD without a file name uses the current database file.",
                 "Replaces the current database; unsaved changes are lost."],
     },
+    "UNDO": {
+        "info": "Undo the previous database change",
+        "usage": ["UNDO"],
+        "examples": ["UNDO"],
+        "notes": ["Keeps up to 50 undo steps."],
+    },
+    "REDO": {
+        "info": "Redo an undone database change",
+        "usage": ["REDO"],
+        "examples": ["REDO"],
+        "notes": ["Redo history is cleared by a new change."],
+    },
     "HELP": {
         "info": "Show this help",
         "usage": ["HELP", "HELP <command>"],

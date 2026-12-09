@@ -74,6 +74,46 @@ class TestDatabase(unittest.TestCase):
         self.assertEqual(self.db.list_table(), [])
 
 
+class TestDatabaseHistory(unittest.TestCase):
+    def setUp(self):
+        self.db = Database("minidb")
+
+    def test_undo_and_redo_restore_mutations(self):
+        before = self.db.to_dict()
+        self.db.create_table("users", [("id", int)])
+        self.db.record_mutation(before)
+
+        self.assertTrue(self.db.undo())
+        self.assertFalse(self.db.table_exist("users"))
+        self.assertTrue(self.db.redo())
+        self.assertTrue(self.db.table_exist("users"))
+
+    def test_history_is_limited_to_50_steps(self):
+        for index in range(60):
+            before = self.db.to_dict()
+            self.db.create_table(f"t{index}", [("id", int)])
+            self.db.record_mutation(before)
+
+        for _ in range(50):
+            self.assertTrue(self.db.undo())
+        self.assertFalse(self.db.undo())
+        self.assertEqual(len(self.db.tables), 10)
+
+    def test_redo_history_is_cleared_by_new_mutation(self):
+        before = self.db.to_dict()
+        self.db.create_table("users", [("id", int)])
+        self.db.record_mutation(before)
+        self.db.undo()
+
+        before = self.db.to_dict()
+        self.db.create_table("courses", [("code", str)])
+        self.db.record_mutation(before)
+
+        self.assertFalse(self.db.redo())
+        self.assertFalse(self.db.table_exist("users"))
+        self.assertTrue(self.db.table_exist("courses"))
+
+
 class TestDatabaseSerialization(unittest.TestCase):
     def setUp(self):
         self.db = Database("school")

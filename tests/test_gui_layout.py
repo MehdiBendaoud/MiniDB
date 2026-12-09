@@ -51,6 +51,14 @@ class TestMainWindowLayout(unittest.TestCase):
         self.assertEqual(self.window.refresh_button.text(), "Refresh")
         self.assertEqual(self.window.settings_button.text(), "Settings")
 
+    def test_undo_and_redo_actions_restore_gui_database_changes(self):
+        self.window.command_input.setText("CREATE users id:int")
+        self.window._submit_command()
+        self.window.undo_action.trigger()
+        self.assertFalse(self.window.database.table_exist("users"))
+        self.window.redo_action.trigger()
+        self.assertTrue(self.window.database.table_exist("users"))
+
     def test_command_input_height_tracks_large_font_setting(self):
         self.window.settings.font_size = 24
         self.window.set_theme("light")

@@ -1,5 +1,6 @@
 from errors import TableExistsError, TableNotFoundError
 from table import Table
+from copy import deepcopy
 
 
 class Database:
@@ -7,6 +8,40 @@ class Database:
             self.name = name
             self.tables = {}
             self.path = None
+            self._undo_stack = []
+            self._redo_stack = []
+
+    def record_mutation(self, before):
+        after = self.to_dict()
+        if before == after:
+            return
+        self._undo_stack.append(deepcopy(before))
+        if len(self._undo_stack) > 50:
+            self._undo_stack.pop(0)
+        self._redo_stack.clear()
+
+    def undo(self):
+        if not self._undo_stack:
+            return False
+        self._redo_stack.append(deepcopy(self.to_dict()))
+        snapshot = self._undo_stack.pop()
+        self._restore_snapshot(snapshot)
+        return True
+
+    def redo(self):
+        if not self._redo_stack:
+            return False
+        self._undo_stack.append(deepcopy(self.to_dict()))
+        if len(self._undo_stack) > 50:
+            self._undo_stack.pop(0)
+        snapshot = self._redo_stack.pop()
+        self._restore_snapshot(snapshot)
+        return True
+
+    def _restore_snapshot(self, snapshot):
+        restored = Database.from_dict(snapshot)
+        self.name = restored.name
+        self.tables = restored.tables
             
     def table_exist(self, name):
         return name in self.tables

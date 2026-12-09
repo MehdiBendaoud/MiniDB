@@ -394,6 +394,17 @@ HELP INSERT
 `HELP` lists commands. `HELP` followed by a command name shows its usage and
 examples.
 
+### `UNDO` and `REDO` — reverse database changes
+
+```text
+UNDO
+REDO
+```
+
+MiniDB remembers up to 50 in-memory database snapshots. Undo and redo work
+for CREATE, ALTER, INSERT, UPDATE, DELETE, DROP, SORT, IMPORT, and LOAD
+changes. In the desktop app, use `Ctrl+Z` to undo and `Ctrl+Y` to redo.
+
 ### `EXIT` — return, switch databases, or quit
 
 ```text
