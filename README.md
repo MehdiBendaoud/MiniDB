@@ -542,4 +542,7 @@ input, loading, saving, and sorting edge cases fixed after the project review.
 The [desktop interface learner guide](./notes/DESKTOP_INTERFACE_GUIDE.md)
 explains how to use the GUI and how it reuses MiniDB's existing command and
 storage logic.
+The [new features learner note](./notes/NEW_FEATURES_EXPLANATION.md) explains
+CSV import/export, undo/redo, grid editing, constraints, aggregates, and
+scrollbar styling.
 Suggestions and constructive feedback are welcome.
