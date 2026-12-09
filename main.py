@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from config import DATABASE_DIR
 from errors import StorageError
 from shell import run_shell
@@ -33,6 +35,7 @@ def _choose_database():
 
 def _open_database(name, filename):
     db, status = open_or_create_database(name, filename)
+    db._shell_saved_snapshot = deepcopy(db.to_dict())
     if status == "loaded":
         print(f"> loaded {db.name} from {db.path} ({len(db.tables)} table(s)).")
     elif status == "imported":

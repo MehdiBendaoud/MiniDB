@@ -35,21 +35,12 @@ def _split_insert_line(line):
     segments = []
     current = []
     quote = None
-    escaped = False
 
     for character in line:
-        if escaped:
+        if quote is not None:
             current.append(character)
-            escaped = False
-        elif quote is not None:
-            current.append(character)
-            if quote == '"' and character == "\\":
-                escaped = True
-            elif character == quote:
+            if character == quote:
                 quote = None
-        elif character == "\\":
-            current.append(character)
-            escaped = True
         elif character in ("'", '"'):
             current.append(character)
             quote = character
@@ -160,13 +151,25 @@ def _confirm_unsaved_exit(db, saved_snapshot):
 
 
 def run_shell(db):
-    saved_snapshot = deepcopy(db.to_dict())
+    saved_snapshot = getattr(db, "_shell_saved_snapshot", None)
+    if saved_snapshot is None:
+        saved_snapshot = deepcopy(db.to_dict())
+    else:
+        saved_snapshot = deepcopy(saved_snapshot)
+    db._shell_saved_snapshot = deepcopy(saved_snapshot)
     while True:
         try:
             line = input("minidb> ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
-            return "quit", None
+            can_leave, saved_snapshot = _confirm_unsaved_exit(
+                db,
+                saved_snapshot,
+            )
+            db._shell_saved_snapshot = deepcopy(saved_snapshot)
+            if can_leave:
+                return "quit", None
+            continue
         if not line:
             continue
         result = execute_line(db, line)
@@ -181,11 +184,13 @@ def run_shell(db):
             and result.error is None
         ):
             saved_snapshot = deepcopy(db.to_dict())
+            db._shell_saved_snapshot = deepcopy(saved_snapshot)
         if result.action != "continue":
             can_leave, saved_snapshot = _confirm_unsaved_exit(
                 db,
                 saved_snapshot,
             )
+            db._shell_saved_snapshot = deepcopy(saved_snapshot)
             if not can_leave:
                 continue
             return result.action, result.target

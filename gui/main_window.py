@@ -174,9 +174,7 @@ class MainWindow(QMainWindow):
         for row in range(self.results_table.rowCount()):
             for column in range(1, self.results_table.columnCount()):
                 item = self.results_table.item(row, column)
-                if item is not None and item.data(
-                    Qt.ItemDataRole.UserRole
-                ) is None:
+                if item is not None and item.sort_value is None:
                     item.setForeground(QColor(self.theme_colors["null"]))
 
     def _build_sidebar(self):
@@ -545,15 +543,7 @@ class MainWindow(QMainWindow):
 
     def _sort_results_table(self, column_index):
         header = self.results_table.horizontalHeader()
-        if header.sortIndicatorSection() == column_index:
-            order = (
-                Qt.SortOrder.DescendingOrder
-                if header.sortIndicatorOrder() == Qt.SortOrder.AscendingOrder
-                else Qt.SortOrder.AscendingOrder
-            )
-        else:
-            order = Qt.SortOrder.AscendingOrder
-        header.setSortIndicator(column_index, order)
+        order = header.sortIndicatorOrder()
 
         non_null_rows = []
         null_rows = []

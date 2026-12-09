@@ -312,6 +312,28 @@ def cmd_delete(db, args, confirm=None):
     if mode == "ROW":
         row_index = int(args[2])
         table.get_row(row_index)
+    elif mode == "CELL" and len(args) == 3:
+        table.get_cell_by_address(args[2])
+    elif mode == "CELL" and len(args) == 4:
+        table.get_cell(int(args[2]), args[3])
+    elif mode == "COLUMN":
+        column_indices = {
+            table.get_column_index(column) for column in args[2:]
+        }
+        if len(column_indices) == len(table.columns):
+            raise ValueError("Cannot delete all columns from a table.")
+    elif mode == "WHERE":
+        build_condition(table, args[2], args[3], args[4])
+    elif mode == "KEY":
+        seen_columns = set()
+        for key in args[2:]:
+            column, separator, value = key.partition(":")
+            if not separator or not column or column in seen_columns:
+                raise ValueError(
+                    "KEY values must use unique column:value pairs."
+                )
+            seen_columns.add(column)
+            build_condition(table, column, "=", value)
     if confirm is not None and not confirm(
         f"> sure you want to delete data from {table.name}? (y/n): "
     ):

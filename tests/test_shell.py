@@ -61,6 +61,22 @@ class TestShell(unittest.TestCase):
             self.assertEqual(result, ("choose", None))
             self.assertTrue(load_database(self.db.path).table_exist("users"))
 
+    def test_cancelled_switch_keeps_unsaved_snapshot_across_shell_restarts(self):
+        commands = [
+            "CREATE users id:int",
+            "EXIT TO nothere",
+            "n",
+            "EXIT ALL",
+            "n",
+        ]
+        with patch("builtins.input", side_effect=commands):
+            with patch("builtins.print"):
+                first = run_shell(self.db)
+                second = run_shell(self.db)
+
+        self.assertEqual(first, ("switch", "nothere"))
+        self.assertEqual(second, ("quit", None))
+
     def test_invalid_exit_syntax_is_reported(self):
         with patch("builtins.input", side_effect=["EXIT TO", "EXIT ALL"]):
             with patch("builtins.print") as printed:
@@ -98,6 +114,33 @@ class TestShell(unittest.TestCase):
         self.assertEqual(
             self.db.get_table("paths").rows,
             [[r"C:\Users\mehdi"], [r"C:\Users\zix"]],
+        )
+
+    def test_insert_preserves_backslashes_before_quote_or_comma(self):
+        self.db.create_table("paths", [("value", str)])
+
+        result = execute_line(
+            self.db,
+            'INSERT paths "C:\\", x',
+            capture_output=True,
+        )
+
+        self.assertIsNone(result.error)
+        self.assertEqual(
+            self.db.get_table("paths").rows,
+            [["C:\\"], ["x"]],
+        )
+
+        result = execute_line(
+            self.db,
+            "INSERT paths C:\\, y",
+            capture_output=True,
+        )
+
+        self.assertIsNone(result.error)
+        self.assertEqual(
+            self.db.get_table("paths").rows,
+            [["C:\\"], ["x"], ["C:\\"], ["y"]],
         )
 
     def test_execute_line_returns_command_errors_for_the_gui(self):
@@ -168,6 +211,25 @@ class TestShell(unittest.TestCase):
         self.assertEqual(self.db.get_table("users").rows, [[1]])
         self.assertIn("delete cancelled", result.output)
         self.assertEqual(result.command, "DELETE")
+
+    def test_delete_missing_cell_or_column_is_rejected_before_confirmation(self):
+        self.db.create_table("users", [("id", int), ("name", str)])
+
+        for command in (
+            "DELETE users CELL Z99",
+            "DELETE users CELL 99 id",
+            "DELETE users COLUMN missing",
+        ):
+            with self.subTest(command=command):
+                confirmations = []
+                result = execute_line(
+                    self.db,
+                    command,
+                    confirm=lambda prompt: confirmations.append(prompt) or False,
+                    capture_output=True,
+                )
+                self.assertIsNotNone(result.error)
+                self.assertEqual(confirmations, [])
 
     def test_execute_line_passes_confirmation_to_named_save(self):
         self.db.create_table("users", [("id", int)])

@@ -224,11 +224,14 @@ class TestMainWindowLayout(unittest.TestCase):
         self.window.command_input.setText("SELECT scores")
         self.window._submit_command()
 
+        header = self.window.results_table.horizontalHeader()
+        header.setSortIndicator(1, Qt.SortOrder.AscendingOrder)
         self.window._sort_results_table(1)
         ascending = [
             self.window.results_table.item(row, 1).text()
             for row in range(self.window.results_table.rowCount())
         ]
+        header.setSortIndicator(1, Qt.SortOrder.DescendingOrder)
         self.window._sort_results_table(1)
         descending = [
             self.window.results_table.item(row, 1).text()
@@ -238,6 +241,25 @@ class TestMainWindowLayout(unittest.TestCase):
         self.assertEqual(ascending, ["1", "2", "NULL"])
         self.assertEqual(descending, ["2", "1", "NULL"])
         self.assertEqual(table.rows, [[2], [None], [1]])
+
+    def test_theme_change_preserves_non_null_result_foreground(self):
+        self.window.database.create_table("scores", [("score", int)])
+        table = self.window.database.get_table("scores")
+        table.insert([1])
+        table.insert([None])
+        self.window.command_input.setText("SELECT scores")
+        self.window._submit_command()
+
+        self.window.set_theme("dark")
+
+        values = {
+            self.window.results_table.item(row, 1).text():
+            self.window.results_table.item(row, 1).foreground().color()
+            for row in range(self.window.results_table.rowCount())
+        }
+        null_color = QColor(self.window.theme_colors["null"])
+        self.assertEqual(values["NULL"], null_color)
+        self.assertNotEqual(values["1"], null_color)
 
     def test_header_sort_uses_accent_insensitive_order(self):
         self.window.database.create_table("names", [("name", str)])
